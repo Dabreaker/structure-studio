@@ -60,6 +60,31 @@ tasks.register('mergeWebAssets', Copy) {
 
 preBuild.dependsOn tasks.named('mergeWebAssets')
 
+// Hard guarantee: never produce an APK without a usable block catalog inside it.
+// (A silent asset-merge failure used to ship an app whose palette never loads.)
+tasks.register('verifyMcAssets') {
+    group = 'mc assets'
+    description = 'Fails the build if the generated vanilla assets are missing or malformed.'
+    dependsOn tasks.named('mergeWebAssets')
+    doLast {
+        def missing = []
+        ['web/mc/catalog.json', 'web/mc/atlas.json', 'web/mc/atlas.png', 'web/mc/manifest.json'].each { rel ->
+            def f = file("${webAssetsOut}/${rel}")
+            if (!f.isFile() || f.length() < 1000) missing << rel
+        }
+        if (!missing.isEmpty()) {
+            throw new GradleException("Vanilla assets missing/empty in ${webAssetsOut}: ${missing.join(', ')} — the APK would ship with a dead block catalog. See the pullMcAssets output above.")
+        }
+        def catalog = new groovy.json.JsonSlurper().parseText(file("${webAssetsOut}/web/mc/catalog.json").getText('UTF-8'))
+        if (!(catalog instanceof List) || catalog.size() < 1000) {
+            throw new GradleException("web/mc/catalog.json is malformed (entries: ${catalog instanceof List ? catalog.size() : 'n/a'}).")
+        }
+        logger.lifecycle("verifyMcAssets: OK — ${catalog.size()} blocks, atlas ${file("${webAssetsOut}/web/mc/atlas.png").length()} bytes")
+    }
+}
+
+preBuild.dependsOn tasks.named('verifyMcAssets')
+
 dependencies {
     // FileProvider for sharing .mcstructure exports
     implementation 'androidx.core:core:1.13.1'

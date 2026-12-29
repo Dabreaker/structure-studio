@@ -286,6 +286,51 @@ public class MainActivity extends Activity {
             });
         }
 
+        /**
+         * Read a bundled web asset as UTF-8 text. The page uses this as a fallback when
+         * fetch() over file:// is refused (targetSdk WebView restrictions) — it must
+         * never touch the network or any path outside assets/web/.
+         */
+        @JavascriptInterface
+        public String readAssetText(String path) {
+            byte[] bytes = readAssetBytes(path);
+            return bytes == null ? null : new String(bytes, StandardCharsets.UTF_8);
+        }
+
+        /** Same as readAssetText but returns base64 — used for the atlas image fallback. */
+        @JavascriptInterface
+        public String readAssetB64(String path) {
+            byte[] bytes = readAssetBytes(path);
+            return bytes == null ? null : Base64.encodeToString(bytes, Base64.NO_WRAP);
+        }
+
+        private byte[] readAssetBytes(String path) {
+            String p = sanitizeAssetPath(path);
+            if (p == null) return null;
+            try (InputStream in = getAssets().open(p);
+                 ByteArrayOutputStream out = new ByteArrayOutputStream(64 * 1024)) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+                return out.toByteArray();
+            } catch (Exception e) {
+                Log.w(TAG, "readAssetBytes failed for " + path, e);
+                return null;
+            }
+        }
+
+        /** Map a page-relative URL (mc/catalog.json) to an asset entry (web/mc/catalog.json). */
+        private String sanitizeAssetPath(String path) {
+            if (path == null) return null;
+            String p = path.replace('\\', '/').trim();
+            if (p.startsWith("file://")) p = p.substring("file://".length());
+            p = p.replaceAll("^/+", "");
+            if (p.startsWith("android_asset/")) p = p.substring("android_asset/".length());
+            if (p.startsWith("web/")) p = p.substring("web/".length());
+            if (p.isEmpty() || p.indexOf("..") >= 0) return null;
+            return "web/" + p;
+        }
+
         private String sanitizeFileName(String name) {
             String n = (name == null || name.trim().isEmpty()) ? "structure.mcstructure" : name.trim();
             n = n.replaceAll("[^A-Za-z0-9._-]", "_");

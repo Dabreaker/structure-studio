@@ -47,17 +47,51 @@
   }
 
   // ══════════ boot ══════════
+  // fetch() over file:// can be refused by the WebView even when the file exists;
+  // AndroidBridge reads the same bundled asset synchronously instead.
+  function bridgeText(url) {
+    try {
+      if (window.AndroidBridge && typeof window.AndroidBridge.readAssetText === 'function') {
+        return window.AndroidBridge.readAssetText(url) || null;
+      }
+    } catch (e) { console.warn('bridge readAssetText failed', e); }
+    return null;
+  }
+  function bridgeB64(url) {
+    try {
+      if (window.AndroidBridge && typeof window.AndroidBridge.readAssetB64 === 'function') {
+        return window.AndroidBridge.readAssetB64(url) || null;
+      }
+    } catch (e) { console.warn('bridge readAssetB64 failed', e); }
+    return null;
+  }
   function loadJSON(url) {
     return fetch(url).then(function (r) {
       if (!r.ok) throw new Error('fetch failed: ' + url);
       return r.json();
+    }).catch(function (err) {
+      var txt = bridgeText(url);
+      if (txt !== null) {
+        try { return JSON.parse(txt); } catch (parseErr) { console.error('bridge JSON parse failed for ' + url, parseErr); }
+      }
+      throw err;
     });
   }
   function loadImage(url) {
     return new Promise(function (res, rej) {
       var img = new Image();
       img.onload = function () { res(img); };
-      img.onerror = rej;
+      img.onerror = function () {
+        var b64 = bridgeB64(url);
+        if (b64) {
+          var img2 = new Image();
+          img2.onload = function () { res(img2); };
+          img2.onerror = function () { rej(new Error('image load failed via bridge: ' + url)); };
+          img2.src = 'data:image/png;base64,' + b64;
+          return;
+        }
+        rej(new Error('image load failed: ' + url));
+      };
       img.src = url;
     });
   }
