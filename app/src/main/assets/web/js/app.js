@@ -15,7 +15,7 @@
   window.Editor = Editor;
 
   var catalog = [], catalogById = {}, atlasMeta = null, atlasTexture = null;
-  var scene, camera, orthoCamera, renderer, canvasEl;
+  var scene, camera, orthoCamera, renderer, canvasEl, skyDome = null;
   var meshes = { opaque: null, cutout: null, translucent: null };
   var gridHelper = null, frameLines = null;
   var ghostBox = null, ghostFill = null, anchorBox = null, selectionBox = null, selectionFill = null;
@@ -26,7 +26,7 @@
 
   // ══════════ camera rig ══════════
   var cam = { theta: Math.PI * 0.25, phi: 1.05, radius: 34, target: new THREE.Vector3(16, 12, 16), tTheta: null, tPhi: null, tRadius: null, tTarget: null };
-  function activeCamera() { return useOrtho ? orthoCamera : camera; }
+  function activeCamera() { return (window.PlayMode && PlayMode.activeCamera()) || (useOrtho ? orthoCamera : camera); }
 
   function applyCamera() {
     var t = cam.target;
@@ -153,7 +153,8 @@
     // sky backdrop: big gradient dome
     var skyGeo = new THREE.SphereGeometry(240, 24, 12);
     var skyMat = new THREE.MeshBasicMaterial({ color: 0x0e1410, side: THREE.BackSide, fog: false });
-    scene.add(new THREE.Mesh(skyGeo, skyMat));
+    skyDome = new THREE.Mesh(skyGeo, skyMat);
+    scene.add(skyDome);
 
     // grid floor
     var gridSize = Math.max(Store.size.x, Store.size.z);
@@ -253,6 +254,11 @@
     return hidden;
   }
   function rebuildMeshes() {
+    if (window.PlayMode && PlayMode.isActive && PlayMode.isActive()) {
+      PlayMode.rebuildMeshes();
+      sceneDirty = true;
+      return;
+    }
     var parts = MeshBuilder.build(Store.cells, Store.size, atlasMeta, { ao: aoEnabled, hiddenLayers: hiddenLayersMap() });
     ['opaque', 'cutout', 'translucent'].forEach(function (kind) {
       if (meshes[kind]) { scene.remove(meshes[kind]); meshes[kind].geometry.dispose(); meshes[kind] = null; }
@@ -539,6 +545,7 @@
   }
 
   function onPointerDown(e) {
+    if (window.PlayMode && PlayMode.isActive()) return;
     var p = canvasPoint(e);
     lastPaintKey = null;
     if (e.button === 2) { startPan(p); return; }
@@ -589,6 +596,7 @@
   }
 
   function onPointerMove(e) {
+    if (window.PlayMode && PlayMode.isActive()) return;
     var p = canvasPoint(e);
     if (panState) { doPan(p); return; }
     if (orbitState) { doOrbit(p); return; }
@@ -622,6 +630,7 @@
   }
 
   function onPointerUp(e) {
+    if (window.PlayMode && PlayMode.isActive()) return;
     var p = canvasPoint(e);
     if (panState) { endPan(); return; }
     if (orbitState) { endOrbit(); return; }
@@ -687,6 +696,7 @@
 
   function bindPointer() {
     canvasEl.addEventListener('mousedown', function (e) {
+      if (window.PlayMode && PlayMode.isActive()) return;
       var p = canvasPoint(e);
       if (e.button === 0) {
         if (e.altKey) { startOrbit(p); return; }
@@ -697,6 +707,7 @@
     window.addEventListener('mousemove', onPointerMove);
     window.addEventListener('mouseup', onPointerUp);
     canvasEl.addEventListener('wheel', function (e) {
+      if (window.PlayMode && PlayMode.isActive()) return;
       e.preventDefault();
       var factor = Math.pow(1.0011, e.deltaY);
       cam.radius = Math.max(4, Math.min(120, cam.radius * factor));
@@ -708,6 +719,7 @@
     // touch: 1 finger = tool/orbit? Tools win on tap; orbit drag with 1 finger when starting on empty or when tool is none — simpler: 1 finger tool, 2 finger orbit/pinch/pan
     var touchMode = null, touchStart = null, pinchStart = 0, panMid = null;
     canvasEl.addEventListener('touchstart', function (e) {
+      if (window.PlayMode && PlayMode.isActive()) return;
       if (e.touches.length === 1) {
         touchMode = 'tap';
         touchStart = canvasPoint(e);
@@ -722,6 +734,7 @@
       }
     }, { passive: false });
     canvasEl.addEventListener('touchmove', function (e) {
+      if (window.PlayMode && PlayMode.isActive()) return;
       if (touchMode === 'camera' && e.touches.length === 2) {
         var t0 = e.touches[0], t1 = e.touches[1];
         var dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
@@ -738,6 +751,7 @@
       }
     }, { passive: false });
     canvasEl.addEventListener('touchend', function (e) {
+      if (window.PlayMode && PlayMode.isActive()) return;
       if (touchMode === 'tap') onPointerUp(e);
       if (e.touches.length === 0) { touchMode = null; }
     });
@@ -1006,8 +1020,10 @@
       var tag = (e.target.tagName || '').toLowerCase();
       if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
       var meta = e.ctrlKey || e.metaKey;
-      if (meta && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); if (e.shiftKey) Store.redo(); else Store.undo(); syncUndoRedo(); return; }
-      if (meta && (e.key === 'y' || e.key === 'Y')) { e.preventDefault(); Store.redo(); syncUndoRedo(); return; }
+      var playActive = window.PlayMode && PlayMode.isActive && PlayMode.isActive();
+      if (meta && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); if (e.shiftKey) Store.redo(); else Store.undo(); syncUndoRedo(); if (playActive) PlayMode.rebuildMeshes(); return; }
+      if (meta && (e.key === 'y' || e.key === 'Y')) { e.preventDefault(); Store.redo(); syncUndoRedo(); if (playActive) PlayMode.rebuildMeshes(); return; }
+      if (playActive) return; // play mode owns the keyboard (movement, fly, hotbar, pause)
       if (meta && (e.key === 's' || e.key === 'S')) { e.preventDefault(); UI.openDialog('dialog-save'); return; }
       if (meta && (e.key === 'e' || e.key === 'E')) { e.preventDefault(); openExportDialog(); return; }
       if (e.key === 'Escape') { Editor.selection = null; Editor.anchor = null; hideDragHelpers(); updateSelectionMesh(); return; }
@@ -1022,6 +1038,37 @@
     });
   }
 
+  // Host API for Play mode (playmode.js): editor resources + view switching
+  window.__editor = {
+    get scene() { return scene; },
+    get canvas() { return canvasEl; },
+    get renderer() { return renderer; },
+    get atlasTexture() { return atlasTexture; },
+    get atlasMeta() { return atlasMeta; },
+    get atlasImg() { return atlasTexture ? atlasTexture.image : null; },
+    get catalogById() { return catalogById; },
+    getBrightness: function () { return brightness; },
+    getAO: function () { return aoEnabled; },
+    hideForPlay: function () {
+      ['opaque', 'cutout', 'translucent'].forEach(function (k) {
+        if (meshes[k]) { scene.remove(meshes[k]); meshes[k].geometry.dispose(); meshes[k] = null; }
+      });
+      if (gridHelper) gridHelper.visible = false;
+      if (frameLines) frameLines.visible = false;
+      if (skyDome) skyDome.visible = false;
+      [ghostBox, ghostFill, anchorBox, selectionBox, selectionFill].forEach(function (m) { if (m) m.visible = false; });
+      scene.fog = new THREE.Fog(0x6fa8dc, 55, 185);
+    },
+    showAfterPlay: function () {
+      if (skyDome) skyDome.visible = true;
+      if (gridHelper) gridHelper.visible = gridEnabled;
+      if (frameLines) frameLines.visible = true;
+      scene.fog = new THREE.Fog(0x0b0f0a, 120, 260);
+      renderer.setClearColor(0x0b0f0a, 1);
+      rebuildMeshes();
+    }
+  };
+
   // debug hook (used by automated smoke tests; harmless in production)
   window.__SS = {
     meshes: meshes, Store: Store,
@@ -1035,8 +1082,10 @@
   var lastFrame = 0;
   function loop() {
     requestAnimationFrame(loop);
-    // render on demand; idle = skip GPU work
-    if (!sceneDirty && performance.now() - lastFrame < 400) return;
+    var playActive = window.PlayMode && PlayMode.isActive && PlayMode.isActive();
+    if (playActive && PlayMode.frame) PlayMode.frame();
+    // render on demand; idle = skip GPU work (play mode always renders)
+    if (!playActive && !sceneDirty && performance.now() - lastFrame < 400) return;
     lastFrame = performance.now();
     sceneDirty = false;
     renderer.render(scene, activeCamera());

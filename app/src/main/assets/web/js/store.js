@@ -441,6 +441,29 @@
     });
   }
 
+  // Play mode: set world bounds without the editor's MAX_DIM clamps (Bedrock allows 64×384×64;
+  // we use 64×48×64). Callers generate into the world via bulkLoad().
+  function setWorldBounds(nx, ny, nz) {
+    state.size = { x: Math.max(1, nx | 0), y: Math.max(1, ny | 0), z: Math.max(1, nz | 0) };
+    state.undoStack.length = 0;
+    state.redoStack.length = 0;
+    emit('size');
+  }
+
+  // One-shot world fill (terrain gen): a single undoable-looking edit, then the undo
+  // stack is dropped so a 70k-cell generation doesn't poison history.
+  function bulkLoad(cellList) {
+    atomicEdit('Generate world', function (api) {
+      for (var i = 0; i < cellList.length; i++) {
+        var c = cellList[i];
+        api.set(c.x, c.y, c.z, { id: c.id, states: c.states || {}, layer: 1, water: !!c.water });
+      }
+    });
+    state.undoStack.length = 0;
+    state.redoStack.length = 0;
+    emit('cells');
+  }
+
   // ---------------- local save/load (sparse JSON) ----------------
   function serialize() {
     var obj = { v: 1, size: state.size, layers: state.layers, nextLayerId: state.nextLayerId,
@@ -493,7 +516,7 @@
     setActiveLayer: setActiveLayer, addLayer: addLayer, removeLayer: removeLayer,
     renameLayer: renameLayer, toggleLayerVisible: toggleLayerVisible, toggleLayerLocked: toggleLayerLocked,
     assignLayerToRegion: assignLayerToRegion,
-    resize: resize, clearAll: clearAll,
+    resize: resize, clearAll: clearAll, setWorldBounds: setWorldBounds, bulkLoad: bulkLoad,
     serialize: serialize, deserialize: deserialize,
     exportMcstructure: exportMcstructure, importMcstructure: importMcstructure,
     setPaletteVersion: function (v) { if (v && isFinite(v)) PALETTE_VERSION = v | 0; },

@@ -22,6 +22,10 @@
       </svg>
       <div class="brand-txt"><strong>Structure Studio</strong><span>MC Structure Builder</span></div>
     </div>
+    <div class="mode-switch" role="tablist" aria-label="Mode">
+      <button id="mode-build" class="mode-btn active" role="tab" title="3D build mode">Build</button>
+      <button id="mode-play" class="mode-btn" role="tab" title="Walk around inside your world">Play</button>
+    </div>
     <div class="top-actions">
       <button id="btnUndo" class="icon-btn" title="Undo (Ctrl+Z)" aria-label="Undo">
         <svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4 9h9a6 6 0 0 1 0 12h-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -65,6 +69,36 @@
     <!-- 3D viewport -->
     <div id="viewport-wrap">
       <canvas id="gl"></canvas>
+
+      <div id="play-ui" aria-hidden="true">
+        <div id="crosshair" aria-hidden="true"></div>
+        <div id="play-topleft">
+          <span id="play-world-chip" class="play-chip">World</span>
+          <span id="play-clock" class="play-chip">Day 1 · 07:00</span>
+        </div>
+        <button id="play-pause-btn" class="play-chip play-pause-btn" title="Pause (Esc)" aria-label="Pause">❚❚</button>
+        <div id="play-hint" class="play-hint hidden">Click to capture the mouse — WASD move · Space jump · F fly · Esc release</div>
+        <div id="play-coords" class="play-chip">0 / 0 / 0</div>
+        <div id="play-mode-chip" class="play-chip hidden">Flying</div>
+        <div id="play-block-name" class="play-chip"></div>
+        <div id="hotbar" role="toolbar" aria-label="Hotbar"></div>
+        <div id="touch-zone" aria-hidden="true"></div>
+        <div id="stick" aria-hidden="true"><div id="stick-nub"></div></div>
+        <div id="play-actions" aria-hidden="true">
+          <button id="btn-play-fly" class="touch-btn" title="Toggle fly (F)" aria-label="Toggle fly">
+            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M21 16v-2l-8-5V4.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/></svg>
+          </button>
+          <button id="btn-play-jump" class="touch-btn" title="Jump" aria-label="Jump">
+            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 4l8 9h-5v7h-6v-7H4l8-9z"/></svg>
+          </button>
+          <button id="btn-play-place" class="touch-btn" title="Place block" aria-label="Place block">
+            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2 21 7.5v9L12 22l-9-5.5v-9L12 2zm0 2.3L5.3 8.6 12 12.9l6.7-4.3L12 4.3zM4.7 10.6v6l6 3.7v-6l-6-3.7zm14.6 0-6 3.7v6l6-3.7v-6z"/></svg>
+          </button>
+          <button id="btn-play-break" class="touch-btn hold" title="Break block (hold)" aria-label="Break block">
+            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M20.7 6.3a1 1 0 0 0-1.4-1.4l-3.1 3.1-2-2-1.4 1.4 2 2-6.5 6.5c-.8.8-.8 2 0 2.8.8.8 2 .8 2.8 0l6.5-6.5 2 2 1.4-1.4-2-2 3-3zM4 20h8v-2H4v2z"/></svg>
+          </button>
+        </div>
+      </div>
 
       <div id="view-presets">
         <button data-view="iso" class="chip active" title="Isometric view">Iso</button>
@@ -145,6 +179,51 @@
 
 <!-- ═══ DIALOGS ═══ -->
 <div id="overlay" class="hidden"></div>
+
+<div id="dialog-newworld" class="dialog hidden" role="dialog" aria-modal="true">
+  <h2>Create world</h2>
+  <p class="hint">Your current canvas is backed up automatically to the Save panel (“Autosave — pre-play backup”) before any world is generated — nothing is lost.</p>
+  <div class="nw-grid">
+    <button class="nw-card selected" data-kind="terrain">
+      <span class="nw-emoji">⛰️</span>
+      <strong>Terrain</strong>
+      <span class="nw-sub">Seeded hills · lakes · oak trees · flowers</span>
+    </button>
+    <button class="nw-card" data-kind="flat">
+      <span class="nw-emoji">🟩</span>
+      <strong>Superflat</strong>
+      <span class="nw-sub">Bedrock + dirt + grass — a blank canvas</span>
+    </button>
+    <button class="nw-card" data-kind="structure">
+      <span class="nw-emoji">🧱</span>
+      <strong>Your structure</strong>
+      <span class="nw-sub">Walk inside the build on the canvas right now</span>
+    </button>
+  </div>
+  <label class="field-label" for="nw-seed">Seed (terrain only)</label>
+  <div class="seed-row">
+    <input id="nw-seed" class="text-input" type="text" inputmode="numeric" spellcheck="false" autocomplete="off" placeholder="12345">
+    <button id="btn-dice-seed" class="ghost-btn" title="Random seed">🎲</button>
+  </div>
+  <div class="dialog-actions">
+    <button class="ghost-btn" id="btn-cancel-newworld">Cancel</button>
+    <button class="primary-btn" id="btn-start-world">▶ Start playing</button>
+  </div>
+</div>
+
+<div id="dialog-pause" class="dialog hidden" role="dialog" aria-modal="true">
+  <h2>Paused</h2>
+  <p class="hint" id="pause-world-info">—</p>
+  <div class="pause-grid">
+    <button class="primary-btn" id="btn-resume">▶ Resume</button>
+    <button class="ghost-btn" id="btn-save-world">💾 Save world</button>
+    <button class="ghost-btn" id="btn-export-world">⬇ Export .mcstructure</button>
+    <button class="ghost-btn" id="btn-new-world">🌍 New world…</button>
+    <button class="ghost-btn" id="btn-toggle-rain">☂ Make it rain</button>
+    <button class="ghost-btn" id="btn-toggle-cycle">⏸ Pause day/night</button>
+    <button class="ghost-btn" id="btn-exit-play">🛠 Back to Build mode</button>
+  </div>
+</div>
 
 <div id="dialog-save" class="dialog hidden" role="dialog" aria-modal="true">
   <h2>Save build</h2>
@@ -235,7 +314,10 @@
 <script src="js/nbt.js"></script>
 <script src="js/store.js"></script>
 <script src="js/mesh.js"></script>
+<script src="js/worldgen.js"></script>
+<script src="js/audio.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/app.js"></script>
+<script src="js/playmode.js"></script>
 </body>
 </html>
