@@ -112,7 +112,7 @@
     var useBridge = window.AndroidBridge && typeof window.AndroidBridge.readAssetText === 'function';
     var text = null;
     try {
-      if (useBridge) text = window.AndroidBridge.readAssetText('sound_manifest.json');
+      if (useBridge) text = window.AndroidBridge.readAssetText('mc/sound_manifest.json');
     } catch (e) { /* fall through to fetch */ }
     var manifestP;
     if (text) {
@@ -168,7 +168,7 @@
     var b64 = null;
     try {
       if (window.AndroidBridge && typeof window.AndroidBridge.readAssetB64 === 'function') {
-        b64 = window.AndroidBridge.readAssetB64('sounds/' + file);
+        b64 = window.AndroidBridge.readAssetB64('mc/sounds/' + file);
       }
     } catch (e) { /* ignore */ }
     var promise;

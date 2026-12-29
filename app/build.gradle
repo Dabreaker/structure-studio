@@ -3,6 +3,7 @@ plugins {
 }
 
 def mcAssetsOut = "${buildDir}/generated/mc-assets"
+def mcSoundsOut = "${buildDir}/generated/mc-sounds"
 def webAssetsOut = "${buildDir}/generated/web-assets"
 
 android {
@@ -50,11 +51,24 @@ tasks.register('pullMcAssets', Exec) {
             '--out', mcAssetsOut, '--work', "${buildDir}/mc-assets-src"
 }
 
+// Pulls vanilla SFX and decodes them for the play-mode sound bank (build time only; never committed).
+// Runs AFTER pullMcAssets and shares the same sparse checkout workspace.
+tasks.register('pullMcSounds', Exec) {
+    group = 'mc assets'
+    description = 'Fetches + decodes vanilla Bedrock SFX (build-time only).'
+    dependsOn tasks.named('pullMcAssets')
+    outputs.dir(mcSoundsOut)
+    onlyIf { project.hasProperty('forceAssets') || !file("${mcSoundsOut}/sound_manifest.json").exists() }
+    commandLine 'python3', "${rootDir}/scripts/pull_mc_sounds.py",
+            '--out', mcSoundsOut, '--work', "${buildDir}/mc-assets-src"
+}
+
 tasks.register('mergeWebAssets', Copy) {
     group = 'mc assets'
     description = 'Stages generated mc/ assets for the APK asset merger.'
-    dependsOn tasks.named('pullMcAssets')
+    dependsOn tasks.named('pullMcAssets'), tasks.named('pullMcSounds')
     from(mcAssetsOut) { into 'web/mc' }
+    from(mcSoundsOut) { into 'web/mc' }
     into(webAssetsOut)
 }
 
@@ -68,7 +82,8 @@ tasks.register('verifyMcAssets') {
     dependsOn tasks.named('mergeWebAssets')
     doLast {
         def expected = ['web/mc/catalog.json': 50000, 'web/mc/atlas.json': 50000,
-                        'web/mc/atlas.png': 20000, 'web/mc/manifest.json': 50]
+                        'web/mc/atlas.png': 20000, 'web/mc/manifest.json': 50,
+                        'web/mc/sound_manifest.json': 100]
         def missing = []
         expected.each { rel, minBytes ->
             def f = file("${webAssetsOut}/${rel}")
@@ -81,6 +96,15 @@ tasks.register('verifyMcAssets') {
         if (!(catalog instanceof List) || catalog.size() < 1000) {
             throw new GradleException("web/mc/catalog.json is malformed (entries: ${catalog instanceof List ? catalog.size() : 'n/a'}).")
         }
+        def snd = new groovy.json.JsonSlurper().parseText(file("${webAssetsOut}/web/mc/sound_manifest.json").getText('UTF-8'))
+        if (!snd.available || !(snd.files instanceof List) || snd.files.size() < 40) {
+            throw new GradleException("web/mc/sound_manifest.json is malformed or the pack is too small (files: ${snd?.files?.size()}). The play-mode Bedrock sounds would be missing.")
+        }
+        def oggCount = fileTree("${webAssetsOut}/web/mc/sounds") { include '**/*.ogg' }.files.size()
+        if (oggCount < 40) {
+            throw new GradleException("web/mc/sounds/ has only ${oggCount} .ogg files — expected ≥ 40. Bedrock sounds failed to decode.")
+        }
+        logger.lifecycle("verifyMcAssets: sounds OK — ${oggCount} .ogg files")
         logger.lifecycle("verifyMcAssets: OK — ${catalog.size()} blocks, atlas ${file("${webAssetsOut}/web/mc/atlas.png").length()} bytes")
     }
 }
