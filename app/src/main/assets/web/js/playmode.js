@@ -529,11 +529,7 @@
     var hit = raycastFromCamera(REACH);
     if (!hit) return;
     if (UNBREAKABLE[hit.cell.id]) { UI.toast('Bedrock is unbreakable'); return; }
-    var x = hit.pos[0], y = hit.pos[1], z = hit.pos[2];
-    spawnBreakParticles(x, y, z, hit.cell.id);
-    Store.setBlock(x, y, z, null);
-    SoundBank.play('break', { material: SoundBank.materialOf(hit.cell.id) });
-    rebuildSomeChunks([x + ',' + y + ',' + z]);
+    breakBlockAt(hit);
   }
 
   // Bedrock-style placement: directional blocks face the player who placed them
@@ -555,6 +551,10 @@
   function doPlace() {
     var hit = raycastFromCamera(REACH);
     var selectedId = (window.Editor && window.Editor.selectedBlock) || 'minecraft:oak_planks';
+    if (difficulty === 'survival' && bagCount(selectedId) <= 0) {
+      UI.toast('No ' + shortId(selectedId) + ' in your bag — go mine some (or switch to Creative)');
+      return;
+    }
     var states = window.Editor && window.Editor.selectedStates ? window.Editor.selectedStates : {};
     var statesCopy = {};
     for (var k in states) if (Object.prototype.hasOwnProperty.call(states, k)) statesCopy[k] = states[k];
@@ -591,6 +591,15 @@
       return;
     }
     Store.setBlock(tx, ty, tz, selectedId, statesCopy);
+    if (difficulty === 'survival') { bagTake(selectedId, 1); spendHunger(2); }
+    var stemP = shortId(selectedId);
+    if (/_door$/.test(stemP) && statesCopy && !statesCopy.upper_block_bit && ty + 1 < Store.size.y && !Store.getCell(tx, ty + 1, tz)) {
+      var upperStates = {};
+      for (var k2 in statesCopy) if (Object.prototype.hasOwnProperty.call(statesCopy, k2)) upperStates[k2] = statesCopy[k2];
+      upperStates.upper_block_bit = true;
+      Store.setBlock(tx, ty + 1, tz, selectedId, upperStates);
+      rebuildSomeChunks([tx + ',' + (ty + 1) + ',' + tz]);
+    }
     SoundBank.play('place', { material: SoundBank.materialOf(selectedId) });
     rebuildSomeChunks([tx + ',' + ty + ',' + tz]);
   }
@@ -615,6 +624,11 @@
   }
 
   function updateParticles(dt) {
+    if (!particlesOn) {
+      for (var j = particles.length - 1; j >= 0; j--) { scene.remove(particles[j].mesh); }
+      particles.length = 0;
+      return;
+    }
     for (var i = particles.length - 1; i >= 0; i--) {
       var p = particles[i];
       p.vy -= 13 * dt;
@@ -663,6 +677,13 @@
     if (e.code === 'KeyO') { doSphereBlock(); return; }
     if (e.code === 'KeyR') { doReplaceBlock(); return; }
     if (e.code === 'KeyV') { doEyedropper(); return; }
+    if (e.code === 'KeyB') { doCopyRegion(); return; }
+    if (e.code === 'KeyH') { doCutRegion(); return; }
+    if (e.code === 'KeyJ') { doPasteRegion(); return; }
+    if (e.code === 'KeyX') { doEraseRegion(); return; }
+    if (e.code === 'KeyT') { cyclePasteRotation(); return; }
+    if (e.code === 'Period') { togglePasteMirror(); return; }
+    if (e.code === 'KeyI') { openBag(); return; }
     if (e.code === 'Escape') {
       togglePauseMenu();
       e.stopPropagation(); // we consumed Escape — ui.js's global handler must not re-close the menu we just opened
@@ -673,7 +694,7 @@
     if (digit >= 1 && digit <= 9) { selectHotbarSlot(digit - 1); return; }
   }, true); // capture so we see pre-close dialog state and never double-toggle the pause menu
   window.addEventListener('keyup', function (e) { keys[e.code] = false; });
-  window.addEventListener('blur', function () { keys = {}; breakHeld = false; });
+  window.addEventListener('blur', function () { keys = {}; breakHeld = false; mineHeld = false; updateBreakRing(0); });
 
   function toggleFly() {
     player.flying = !player.flying;
@@ -698,16 +719,20 @@
         canvasEl.requestPointerLock && canvasEl.requestPointerLock();
         return;
       }
-      if (e.button === 0) doBreak();
-      else if (e.button === 2) doPlace();
+      if (e.button === 0) {
+        if (difficulty === 'survival') { mineHeld = true; mineKey = null; mineProgress = 0; }
+        else doBreak();
+      } else if (e.button === 2) doPlace();
     });
     canvasEl.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    document.addEventListener('mouseup', function (e) { if (e.button === 0) mineHeld = false; });
     document.addEventListener('pointerlockchange', function () {
       pointerLocked = document.pointerLockElement === canvasEl;
       if (pointerLocked) lockEngagedAt = Date.now();
       var hint = document.getElementById('play-hint');
       if (hint) hint.classList.toggle('hidden', pointerLocked || isTouchDevice());
       // Esc (browser-reserved) releases pointer lock: surface the pause menu so the mouse is free
+      if (!pointerLocked) { mineHeld = false; updateBreakRing(0); }
       if (!pointerLocked && active && !isTouchDevice()) openPauseMenu();
     });
     document.addEventListener('mousemove', function (e) {
@@ -799,7 +824,26 @@
     zone.addEventListener('touchcancel', touchEnd, { passive: false });
 
     // action buttons
-    bindHoldButton('btn-play-break', function () { doBreak(); }, true);
+    (function bindBreakButton() {
+      var el = document.getElementById('btn-play-break');
+      if (!el) return;
+      var on = function (e) {
+        e.preventDefault(); e.stopPropagation();
+        if (!active) return;
+        if (difficulty === 'survival') { mineHeld = true; mineKey = null; mineProgress = 0; }
+        else { doBreak(); breakHeld = true; breakTimer = 0.32; }
+      };
+      var off = function (e) {
+        if (e) { e.preventDefault(); e.stopPropagation(); }
+        mineHeld = false; breakHeld = false;
+      };
+      el.addEventListener('touchstart', on, { passive: false });
+      el.addEventListener('touchend', off, { passive: false });
+      el.addEventListener('touchcancel', off, { passive: false });
+      el.addEventListener('mousedown', on);
+      el.addEventListener('mouseup', off);
+      el.addEventListener('mouseleave', off);
+    })();
     bindTapButton('btn-play-place', function () { doPlace(); });
     var jumpBtn = document.getElementById('btn-play-jump');
     if (jumpBtn) {
@@ -996,6 +1040,15 @@
     } else if (kind === 'flat') {
       gen = WorldGen.generateFlatCells();
       worldName = 'Superflat';
+    } else if (kind === 'garden') {
+      gen = WorldGen.generateGardenCells();
+      worldName = 'Garden flat';
+    } else if (kind === 'desert') {
+      gen = WorldGen.generateDesertCells(seed);
+      worldName = 'Desert #' + seed;
+    } else if (kind === 'mountains') {
+      gen = WorldGen.generateMountainCells(seed);
+      worldName = 'Mountains #' + seed;
     }
     if (!gen) return;
 
@@ -1014,12 +1067,19 @@
     player.x = spawn.x; player.y = spawn.y + 0.05; player.z = spawn.z;
     player.vx = player.vy = player.vz = 0;
     player.flying = false;
+    fallPeakY = null;
+    spawnHome = { x: spawn.x, y: spawn.y + 0.05, z: spawn.z };
+    if (difficulty === 'survival') {
+      bagAdd('minecraft:pumpkin', 12, true);
+      bagAdd('minecraft:oak_planks', 16, true);
+      bagAdd('minecraft:cobblestone', 8, true);
+    }
     var chip = document.getElementById('play-mode-chip');
     if (chip) chip.classList.add('hidden');
 
     rebuildAllChunks();
     updateWorldChip();
-    UI.toast(kind === 'terrain' ? 'World created — seed ' + seed : 'Superflat world created');
+    UI.toast(worldName + ' created' + (difficulty === 'survival' ? ' — survival kit: 12 pumpkins · 16 planks · 8 cobblestone' : ''));
     SoundBank.play('world');
   }
 
@@ -1116,6 +1176,12 @@
       enterPlay._placed = true;
     }
     applyPlayerCamera();
+    loadDifficulty(); loadVitals(); loadBag(); loadClipboard();
+    spawnHome = { x: player.x, y: player.y, z: player.z };
+    bindPlaySettings();
+    applyPlayPrefs();
+    renderVitals();
+    updateModeBtn();
 
     var hint = document.getElementById('play-hint');
     if (hint) hint.classList.toggle('hidden', isTouchDevice());
@@ -1141,6 +1207,9 @@
   }
 
   function exitPlay() {
+    mineHeld = false;
+    updateBreakRing(0);
+    saveVitals(); saveBag();
     if (!active) return;
     active = false;
     document.body.classList.remove('play-mode');
@@ -1162,6 +1231,384 @@
     var cam = ensurePlayCamera();
     applyPlayerCamera();
     return cam;
+  }
+
+
+  // ───────────────────────── survival: vitals, bag, difficulty, prefs ─────────────────────────
+  var FOODS = { 'minecraft:pumpkin': 3, 'minecraft:melon_block': 3, 'minecraft:cake': 8 };
+  var MAX_BAG_SLOTS = 27, MAX_STACK = 64;
+
+  var difficulty = 'creative';       // persisted 'ss-play-difficulty'
+  var hp = 20, hunger = 20;
+  var regenTimer = 0, starvingTimer = 0, hungerTrickle = 0;
+  var fallPeakY = null;
+  var inWaterPrev = false, breathTimer = 0, drownTimer = 0;
+  var mineHeld = false, mineKey = null, mineProgress = 0, mineToastAt = 0;
+  var bag = {};                      // id -> count, persisted 'ss-play-bag'
+  var spawnHome = null;              // respawn point = world spawn
+  var playPrefs = null;              // { fov, sens, xhair, clouds, particles, touch }
+  var particlesOn = true, playerSens = 0.0023;
+
+  // builder clipboard (persisted 'ss-play-clipboard')
+  var clipboard = null;              // { cells: [{dx,dy,dz,id,states}], rot: 0-3, mirror: bool }
+  var MAX_CLIP = 4096;
+
+  function clampN(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function shortId(id) { return String(id).replace(/^minecraft:/, ''); }
+
+  function hardnessOf(id) {
+    var t = shortId(id);
+    if (t === 'bedrock') return Infinity;
+    if (/_ore$|_block$/.test(t) && /coal_ore|iron_ore|gold_ore|diamond_ore|emerald_ore|lapis|redstone|netherite|ancient_debris/.test(t)) return 5.2;
+    if (/obsidian|ancient_debris/.test(t)) return 11;
+    if (/glass/.test(t)) return 0.4;
+    if (/stone|cobblestone|sandstone|brick/.test(t)) return 3.4;
+    if (/leaves|tallgrass|fern|flower|dandelion|poppy|daisy|cornflower|grass$/.test(t)) return 1.0;
+    if (/dirt|sand|gravel|snow|pumpkin|melon|hay_block|farmland|sapling|cake/.test(t)) return 1.1;
+    if (/planks|log|stem|door|trapdoor|fence|gate|slab|stairs|wall|bookshelf|crafting_table|chest|ladder/.test(t)) return 1.4;
+    return 1.6;
+  }
+
+  function dropsFor(id) {
+    var t = shortId(id);
+    if (t === 'stone') return [{ id: 'minecraft:cobblestone', n: 1 }];
+    if (t.indexOf('leaves') !== -1) return Math.random() < 0.12 ? [{ id: 'minecraft:oak_sapling', n: 1 }] : [];
+    if (t === 'grass' || t === 'tallgrass' || t === 'fern' || /poppy|dandelion|daisy|cornflower|oxeye/.test(t)) return [];
+    return [{ id: id, n: 1 }];
+  }
+
+  function loadVitals() {
+    try {
+      var v = JSON.parse(localStorage.getItem('ss-play-vitals') || 'null');
+      if (v && isFinite(v.hp) && isFinite(v.hunger)) { hp = clampN(Math.round(v.hp), 0, 20); hunger = clampN(Math.round(v.hunger), 0, 20); return; }
+    } catch (e) { /* fresh */ }
+    hp = 20; hunger = 20;
+  }
+  function saveVitals() {
+    try { localStorage.setItem('ss-play-vitals', JSON.stringify({ hp: hp, hunger: hunger })); } catch (e) { /* quota */ }
+  }
+  function loadBag() {
+    try { var b = JSON.parse(localStorage.getItem('ss-play-bag') || '{}'); bag = (b && typeof b === 'object') ? b : {}; }
+    catch (e) { bag = {}; }
+  }
+  function saveBag() {
+    try { localStorage.setItem('ss-play-bag', JSON.stringify(bag)); } catch (e) { /* quota */ }
+  }
+  function bagCount(id) { return bag[id] | 0; }
+  function bagAdd(id, n, silent) {
+    if (!n || n <= 0) return false;
+    if (!bag[id] && Object.keys(bag).length >= MAX_BAG_SLOTS) { if (!silent) UI.toast('Your bag is full!'); return false; }
+    bag[id] = Math.min(MAX_STACK * 99, (bag[id] | 0) + n);
+    saveBag();
+    return true;
+  }
+  function bagTake(id, n) {
+    n = n || 1;
+    if (bagCount(id) < n) return false;
+    bag[id] -= n;
+    if (bag[id] <= 0) delete bag[id];
+    saveBag();
+    return true;
+  }
+  function dropToBag(blockId) {
+    var drops = dropsFor(blockId);
+    for (var i = 0; i < drops.length; i++) bagAdd(drops[i].id, drops[i].n, true);
+  }
+  function loadClipboard() {
+    try {
+      var c = JSON.parse(localStorage.getItem('ss-play-clipboard') || 'null');
+      if (c && Array.isArray(c.cells) && c.cells.length) clipboard = c;
+    } catch (e) { clipboard = null; }
+  }
+  function saveClipboard() {
+    try {
+      if (clipboard) localStorage.setItem('ss-play-clipboard', JSON.stringify(clipboard));
+      else localStorage.removeItem('ss-play-clipboard');
+    } catch (e) { /* quota — clipboard just won't persist */ }
+  }
+
+  // ── hearts / drumsticks HUD ──
+  var HEART_PATH = 'M12 21s-7.6-4.9-10-9.4C.4 7.9 3 4.4 6.9 4.4c2.2 0 3.9 1.2 5.1 3 1.2-1.8 2.9-3 5.1-3 3.9 0 6.5 3.5 4.9 7.2C19.6 16.1 12 21 12 21z';
+  var DRUM_PATH = 'M15.8 2a6.4 6.4 0 0 0-6.3 7.5l-5 5A2.7 2.7 0 1 0 8.4 17l5-5A6.4 6.4 0 1 0 15.8 2z';
+  function sbarIcon(kind, level, uid) {
+    var fill = kind === 'heart' ? '#ff5c5c' : '#e3a857';
+    var bg = 'rgba(32,16,10,.78)';
+    var edge = '#2a0d06';
+    var path = kind === 'heart' ? HEART_PATH : DRUM_PATH;
+    var inner;
+    if (level === 2) inner = '<path d="' + path + '" fill="' + fill + '" stroke="' + edge + '" stroke-width="1.7"/>';
+    else if (level === 1) inner = '<defs><linearGradient id="' + uid + '"><stop offset="50%" stop-color="' + fill + '"/><stop offset="50%" stop-color="' + bg + '"/></linearGradient></defs><path d="' + path + '" fill="url(#' + uid + ')" stroke="' + edge + '" stroke-width="1.7"/>';
+    else inner = '<path d="' + path + '" fill="' + bg + '" stroke="' + edge + '" stroke-width="1.7"/>';
+    return '<span class="sbar-slot"><svg viewBox="0 0 24 24">' + inner + '</svg></span>';
+  }
+  function renderVitals() {
+    var bar = document.getElementById('survival-bar');
+    var show = difficulty === 'survival';
+    if (bar) bar.classList.toggle('show', show);
+    if (!show) return;
+    var h = '', d = '';
+    for (var i = 0; i < 10; i++) {
+      var lvl = hp >= (i + 1) * 2 ? 2 : (hp === i * 2 + 1 ? 1 : 0);
+      h += sbarIcon('heart', lvl, 'hg' + i);
+      var gl = hunger >= (i + 1) * 2 ? 2 : (hunger === i * 2 + 1 ? 1 : 0);
+      d += sbarIcon('drum', gl, 'dg' + i);
+    }
+    var hr = document.getElementById('hearts-row'), dr = document.getElementById('drumsticks-row');
+    if (hr) hr.innerHTML = h;
+    if (dr) dr.innerHTML = d;
+  }
+  function saveVitalsAndRender() { saveVitals(); renderVitals(); }
+  function spendHunger(n) { hunger = clampN(hunger - n, 0, 20); saveVitalsAndRender(); }
+  function addHunger(n) { hunger = clampN(hunger + n, 0, 20); saveVitalsAndRender(); }
+  function damagePlayer(n, cause) {
+    if (difficulty !== 'survival') return;
+    hp = Math.max(0, hp - Math.max(1, Math.round(n)));
+    SoundBank.play('hurt');
+    if (hp <= 0) die(cause); else saveVitalsAndRender();
+  }
+  function die(cause) {
+    UI.toast('You died' + (cause ? ' — ' + cause : '') + '. Respawned at the world spawn.');
+    var s = spawnHome || { x: Store.size.x / 2, y: 8, z: Store.size.z / 2 };
+    player.x = s.x; player.y = s.y + 0.05; player.z = s.z;
+    player.vx = player.vy = player.vz = 0;
+    fallPeakY = null; mineHeld = false; mineKey = null; mineProgress = 0; updateBreakRing(0);
+    hp = 20; hunger = 20;
+    saveVitalsAndRender();
+  }
+
+  function updateBreakRing(p) {
+    var ring = document.getElementById('break-ring');
+    if (!ring) return;
+    if (!(p > 0)) { ring.classList.remove('show'); return; }
+    ring.classList.add('show');
+    ring.style.setProperty('--p', Math.min(100, Math.round(p * 100)) + '%');
+  }
+
+  function isDoorStem(stem) { return /(_door|fence_gate|trapdoor)$/.test(stem); }
+
+  function breakBlockAt(hit) {
+    if (UNBREAKABLE[hit.cell.id]) { UI.toast('Bedrock is unbreakable'); return; }
+    var x = hit.pos[0], y = hit.pos[1], z = hit.pos[2];
+    var id = hit.cell.id;
+    var stem = shortId(id);
+    if (/_door$/.test(stem) && hit.cell.states && 'upper_block_bit' in hit.cell.states) {
+      var dy = hit.cell.states.upper_block_bit ? -1 : 1;
+      var other = Store.getCell(x, y + dy, z);
+      if (other && other.id === id) Store.setBlock(x, y + dy, z, null);
+    }
+    spawnBreakParticles(x, y, z, id);
+    Store.setBlock(x, y, z, null);
+    SoundBank.play('break', { material: SoundBank.materialOf(id) });
+    if (difficulty === 'survival') {
+      dropToBag(id);
+      spendHunger(3);
+    }
+    rebuildSomeChunks([x + ',' + y + ',' + z]);
+  }
+
+  function headInWater() {
+    var head = headCell();
+    return !!(head && cellIsLiquid(head));
+  }
+
+  function survivalTick(dt) {
+    if (difficulty !== 'survival' || !active) return;
+    // slow natural hunger trickle — 1 point per 75s of being here
+    hungerTrickle += dt;
+    if (hungerTrickle >= 75) { hungerTrickle = 0; if (hunger > 0) { hunger -= 1; saveVitalsAndRender(); } }
+    // regen when well-fed
+    if (hunger >= 18 && hp < 20) {
+      regenTimer += dt;
+      if (regenTimer >= 3.5) { regenTimer = 0; hp = Math.min(20, hp + 1); saveVitalsAndRender(); }
+    } else regenTimer = 0;
+    // starving — floor at 1 HP so it's weakness, never a cheap death
+    if (hunger === 0) {
+      starvingTimer += dt;
+      if (starvingTimer >= 5) { starvingTimer = 0; if (hp > 1) { hp -= 1; saveVitalsAndRender(); } if ((performance.now() / 5000 | 0) % 3 === 0) UI.toast('Starving! Eat something.'); }
+    } else starvingTimer = 0;
+    // progressive mining while holding break
+    if (mineHeld) {
+      var hit = raycastFromCamera(REACH);
+      if (hit && !UNBREAKABLE[hit.cell.id]) {
+        var k = hit.pos[0] + ',' + hit.pos[1] + ',' + hit.pos[2];
+        if (k !== mineKey) { mineKey = k; mineProgress = 0; }
+        mineProgress += dt / hardnessOf(hit.cell.id);
+        updateBreakRing(mineProgress);
+        if (mineProgress >= 1) {
+          breakBlockAt(hit);
+          mineKey = null; mineProgress = 0; updateBreakRing(0);
+        }
+      } else {
+        if (hit && Date.now() - mineToastAt > 2500) { mineToastAt = Date.now(); UI.toast('Bedrock is unbreakable'); }
+        mineKey = null; mineProgress = 0; updateBreakRing(0);
+      }
+    }
+  }
+
+  // ── play-mode prefs (settings → Play mode section) ──
+  function readPlayPrefs() {
+    var o = { fov: 72, sens: 0.0023, xhair: 'cross', clouds: true, particles: true, touch: 1.1 };
+    try { var f = +(localStorage.getItem('ss-play-fov') || 72); o.fov = clampN(isFinite(f) ? f : 72, 55, 95); } catch (e) { /* keep default */ }
+    try { var s = +(localStorage.getItem('ss-play-sens') || 12); o.sens = clampN(isFinite(s) ? s : 12, 5, 35) * 0.0002; } catch (e) { /* keep default */ }
+    try { o.xhair = localStorage.getItem('ss-play-xhair') || 'cross'; } catch (e) { /* default */ }
+    try { o.clouds = localStorage.getItem('ss-play-clouds') !== '0'; } catch (e) { /* default */ }
+    try { o.particles = localStorage.getItem('ss-play-particles') !== '0'; } catch (e) { /* default */ }
+    try { var t = +(localStorage.getItem('ss-play-touch') || 110); o.touch = clampN(isFinite(t) ? t : 110, 80, 140) / 100; } catch (e) { /* default */ }
+    return o;
+  }
+  function applyPlayPrefs() {
+    playPrefs = readPlayPrefs();
+    playerSens = playPrefs.sens;
+    particlesOn = playPrefs.particles;
+    var cam = ensurePlayCamera();
+    cam.fov = playPrefs.fov;
+    cam.updateProjectionMatrix();
+    var ch = document.getElementById('crosshair');
+    if (ch) {
+      ch.classList.toggle('x-dot', playPrefs.xhair === 'dot');
+      ch.classList.toggle('x-plus', playPrefs.xhair === 'plus');
+    }
+    if (cloudGroup) cloudGroup.visible = playPrefs.clouds;
+    var tz = document.getElementById('touch-zone');
+    if (tz) tz.style.setProperty('--touch-scale', String(playPrefs.touch));
+  }
+  function bindPlaySettings() {
+    var o = readPlayPrefs();
+    var fov = document.getElementById('opt-fov');
+    if (fov) {
+      fov.value = String(Math.round(o.fov));
+      fov.addEventListener('input', function () { localStorage.setItem('ss-play-fov', String(Math.round(+fov.value))); applyPlayPrefs(); });
+    }
+    var sens = document.getElementById('opt-sens');
+    if (sens) {
+      sens.value = String(Math.round(o.sens / 0.0002));
+      sens.addEventListener('input', function () { localStorage.setItem('ss-play-sens', String(Math.round(+sens.value))); applyPlayPrefs(); });
+    }
+    var xh = document.getElementById('opt-xhair');
+    if (xh) {
+      var label = { dot: 'Dot', cross: 'Cross', plus: 'Plus' };
+      xh.textContent = label[o.xhair] || 'Cross';
+      xh.addEventListener('click', function () {
+        var cur = (readPlayPrefs().xhair) || 'cross';
+        var next = cur === 'dot' ? 'cross' : (cur === 'cross' ? 'plus' : 'dot');
+        localStorage.setItem('ss-play-xhair', next);
+        xh.textContent = label[next];
+        SoundBank.play('click');
+        applyPlayPrefs();
+      });
+    }
+    var clouds = document.getElementById('opt-clouds');
+    if (clouds) {
+      clouds.checked = o.clouds;
+      clouds.addEventListener('change', function () { localStorage.setItem('ss-play-clouds', clouds.checked ? '1' : '0'); applyPlayPrefs(); });
+    }
+    var parts = document.getElementById('opt-particles');
+    if (parts) {
+      parts.checked = o.particles;
+      parts.addEventListener('change', function () { localStorage.setItem('ss-play-particles', parts.checked ? '1' : '0'); applyPlayPrefs(); });
+    }
+    var touch = document.getElementById('opt-touch');
+    if (touch) {
+      touch.value = String(Math.round(o.touch * 100));
+      touch.addEventListener('input', function () { localStorage.setItem('ss-play-touch', String(Math.round(+touch.value))); applyPlayPrefs(); });
+    }
+  }
+
+  // ── clipboard region ops (builder tools, B/H/J/X/T/.) ──
+  function regionOfAnchor() {
+    if (!anchorCell) { UI.toast('Set an anchor first (Q)'); return null; }
+    var b = targetPosOrNull();
+    if (!b) { UI.toast('Aim at the far corner of the region'); return null; }
+    return { a: anchorCell, b: b, region: anchorRegion(anchorCell, b) };
+  }
+  function doCopyRegion() {
+    var r = regionOfAnchor();
+    if (!r) return;
+    var min = r.region.min, max = r.region.max;
+    var cells = [];
+    for (var x = min[0]; x <= max[0]; x++)
+      for (var y = min[1]; y <= max[1]; y++)
+        for (var z = min[2]; z <= max[2]; z++) {
+          var c = Store.getCell(x, y, z);
+          if (!c) continue;
+          cells.push({ dx: x - min[0], dy: y - min[1], dz: z - min[2], id: c.id, states: Object.assign({}, c.states), water: !!c.water });
+          if (cells.length > MAX_CLIP) { UI.toast('Region too big to copy (max ' + MAX_CLIP + ' blocks)'); return; }
+        }
+    if (!cells.length) { UI.toast('Nothing to copy in that region'); return; }
+    clipboard = { cells: cells, rot: clipboard ? clipboard.rot : 0, mirror: clipboard ? clipboard.mirror : false };
+    saveClipboard();
+    UI.toast('Copied ' + cells.length + ' blocks');
+    SoundBank.play('click');
+  }
+  function doCutRegion() {
+    var r = regionOfAnchor();
+    if (!r) return;
+    var n = Store.regionCells(r.region).length;
+    doCopyRegion();
+    if (!clipboard) return;
+    Store.deleteInRegion(r.region);
+    rebuildAllChunks();
+    UI.toast('Cut ' + n + ' blocks');
+  }
+  function doEraseRegion() {
+    var r = regionOfAnchor();
+    if (!r) return;
+    var n = Store.regionCells(r.region).length;
+    Store.deleteInRegion(r.region);
+    rebuildAllChunks();
+    SoundBank.play('break');
+    UI.toast('Erased ' + n + ' blocks');
+  }
+  function rotateClipCell(dx, dz, rot) {
+    var x = dx, z = dz;
+    for (var i = 0; i < (rot & 3); i++) { var t = x; x = z; z = -t; }
+    return { x: x, z: z };
+  }
+  function doPasteRegion() {
+    if (!clipboard || !clipboard.cells || !clipboard.cells.length) { UI.toast('Clipboard is empty — copy a region first (B)'); return; }
+    var base = targetPosOrNull() || anchorCell;
+    if (!base) { UI.toast('Aim at a block (or set an anchor) to paste'); return; }
+    var cells = [];
+    var minx = Infinity, miny = Infinity, minz = Infinity;
+    for (var i = 0; i < clipboard.cells.length; i++) {
+      var c = clipboard.cells[i];
+      var p = rotateClipCell(c.dx, c.dz, clipboard.rot || 0);
+      var nx = p.x, nz = p.z;
+      if (clipboard.mirror) nx = -nx;
+      var cell = { x: nx, y: c.dy, z: nz, id: c.id, states: Object.assign({}, c.states), water: !!c.water };
+      cells.push(cell);
+      if (cell.x < minx) minx = cell.x;
+      if (cell.y < miny) miny = cell.y;
+      if (cell.z < minz) minz = cell.z;
+    }
+    for (var j = 0; j < cells.length; j++) {
+      cells[j].x = cells[j].x - minx + base[0];
+      cells[j].y = cells[j].y - miny + base[1];
+      cells[j].z = cells[j].z - minz + base[2];
+    }
+    Store.applyCells(cells, 'Paste ' + cells.length + ' blocks');
+    rebuildAllChunks();
+    if (difficulty === 'survival') spendHunger(2);
+    UI.toast('Pasted ' + cells.length + ' blocks' + ((clipboard.rot || 0) ? ' (rot ' + (clipboard.rot * 90) + '°)' : '') + (clipboard.mirror ? ' (mirrored)' : ''));
+    SoundBank.play('place');
+  }
+  function cyclePasteRotation() {
+    if (!clipboard) { UI.toast('Clipboard is empty — copy a region first (B)'); return; }
+    clipboard.rot = ((clipboard.rot || 0) + 1) & 3;
+    saveClipboard();
+    var badge = document.getElementById('paste-rot-badge');
+    if (badge) badge.textContent = (clipboard.rot * 90) + '°';
+    UI.toast('Paste rotation: ' + (clipboard.rot * 90) + '°');
+    SoundBank.play('click');
+  }
+  function togglePasteMirror() {
+    if (!clipboard) { UI.toast('Clipboard is empty — copy a region first (B)'); return; }
+    clipboard.mirror = !clipboard.mirror;
+    saveClipboard();
+    var btn = document.getElementById('pt-mirror');
+    if (btn) btn.classList.toggle('active', clipboard.mirror);
+    UI.toast(clipboard.mirror ? 'Paste mirrored' : 'Paste mirror off');
+    SoundBank.play('click');
   }
 
   // ───────────────────────── builder tools (one-shot: anchor A → crosshair B) ─────────────────────────
@@ -1434,7 +1881,92 @@
     });
 
     on('play-pause-btn', function () { togglePauseMenu(); });
+    on('btn-toggle-mode', function () { toggleDifficulty(); });
+    on('btn-open-bag', function () { openBag(); });
+    on('pt-copy', function () { doCopyRegion(); });
+    on('pt-cut', function () { doCutRegion(); });
+    on('pt-paste', function () { doPasteRegion(); });
+    on('pt-erase', function () { doEraseRegion(); });
+    on('pt-rot', function () { cyclePasteRotation(); });
+    on('pt-mirror', function () { togglePasteMirror(); });
 
+  }
+
+  // ───────────────────────── difficulty, mode button, survival bag ─────────────────────────
+  function loadDifficulty() {
+    try { difficulty = localStorage.getItem('ss-play-difficulty') === 'survival' ? 'survival' : 'creative'; }
+    catch (e) { difficulty = 'creative'; }
+  }
+  function updateModeBtn() {
+    var btn = document.getElementById('btn-toggle-mode');
+    if (btn) btn.textContent = difficulty === 'survival' ? '❤ Mode: Survival' : '🎮 Mode: Creative';
+  }
+  function toggleDifficulty() {
+    difficulty = difficulty === 'survival' ? 'creative' : 'survival';
+    try { localStorage.setItem('ss-play-difficulty', difficulty); } catch (e) { /* ok */ }
+    if (difficulty === 'survival') { hp = 20; hunger = 20; saveVitals(); }
+    mineHeld = false;
+    updateBreakRing(0);
+    renderVitals();
+    updateModeBtn();
+    UI.toast(difficulty === 'survival'
+      ? 'Survival — hold left-click to mine, drops land in your bag (I). Eat pumpkins!'
+      : 'Creative — infinite blocks, instant mining');
+    SoundBank.play('click');
+  }
+  function openBag() { renderBag(); UI.openDialog('dialog-bag'); }
+  function renderBag() {
+    var grid = document.getElementById('bag-grid');
+    if (!grid) return;
+    grid.innerHTML = '';
+    var ids = Object.keys(bag);
+    if (!ids.length) {
+      grid.innerHTML = '<div class="bag-empty">Empty — go mine something. (Creative mode has infinite blocks.)</div>';
+      return;
+    }
+    ids.sort(function (a, b) { return (bag[b] - bag[a]) || String(a).localeCompare(String(b)); });
+    ids.forEach(function (id) {
+      var t = document.createElement('button');
+      t.className = 'bag-tile';
+      t.title = id + ' — click to put on the hotbar';
+      var cv = document.createElement('canvas');
+      cv.width = 36; cv.height = 36;
+      drawBlockIcon(cv, id);
+      var nm = document.createElement('span');
+      nm.className = 'bag-name';
+      nm.textContent = blockLabel(id);
+      var ct = document.createElement('span');
+      ct.className = 'bag-count';
+      ct.textContent = '×' + bag[id];
+      t.appendChild(cv); t.appendChild(nm); t.appendChild(ct);
+      if (FOODS[id]) {
+        var eat = document.createElement('span');
+        eat.className = 'bag-eat';
+        eat.textContent = 'Eat +' + FOODS[id];
+        eat.addEventListener('click', function (ev) { ev.stopPropagation(); eatFood(id); });
+        t.appendChild(eat);
+      }
+      t.addEventListener('click', function () { selectBagItem(id); });
+      grid.appendChild(t);
+    });
+  }
+  function selectBagItem(id) {
+    if (window.UI && UI.selectBlock) UI.selectBlock(id, true);
+    pickedBlockId = id;
+    renderHotbar();
+    var nameEl = document.getElementById('play-block-name');
+    if (nameEl) nameEl.textContent = blockLabel(id);
+    UI.closeDialogs();
+    SoundBank.play('click');
+  }
+  function eatFood(id) {
+    if (!FOODS[id]) return;
+    if (bagTake(id, 1)) {
+      addHunger(FOODS[id]);
+      SoundBank.play('eat');
+      UI.toast('Yum — +' + FOODS[id] + ' hunger');
+      renderBag();
+    }
   }
 
   // ───────────────────────── per-frame update ─────────────────────────
@@ -1449,7 +1981,32 @@
       if (breakTimer <= 0) { doBreak(); breakTimer = 0.24; }
     }
 
+    var prevY = player.y;
     physics(dt);
+    if (difficulty === 'survival') {
+      if (player.vy < -0.5 && !player.inWater && !player.flying) {
+        if (fallPeakY === null) fallPeakY = Math.max(prevY, player.y);
+        else fallPeakY = Math.max(fallPeakY, prevY, player.y);
+      } else if (fallPeakY !== null && player.vy >= -0.5) {
+        var fallDist = fallPeakY - player.y;
+        if (fallDist >= 4 && !player.inWater && !player.flying) {
+          damagePlayer(Math.max(1, Math.floor((fallDist - 3) * 1.5)), 'a long fall');
+        }
+        fallPeakY = null;
+      }
+      if (player.inWater && !inWaterPrev) SoundBank.play('splash');
+      inWaterPrev = !!player.inWater;
+      if (player.inWater && headInWater()) {
+        breathTimer += dt;
+        if (breathTimer > 9) {
+          drownTimer += dt;
+          if (drownTimer >= 1.5) { drownTimer = 0; damagePlayer(1, 'drowning'); }
+        }
+      } else { breathTimer = 0; drownTimer = 0; }
+    } else {
+      fallPeakY = null; inWaterPrev = !!player.inWater;
+    }
+    survivalTick(dt);
     applySky(dt);
     updateParticles(dt);
     updateTargetBox();
@@ -1466,6 +2023,8 @@
   window.PlayMode = {
     isActive: isActive,
     activeCamera: activeCamera,
+    applyPlayPrefs: applyPlayPrefs,
+    renderVitals: renderVitals,
     frame: frame,
     enterPlay: enterPlay,
     exitPlay: exitPlay,

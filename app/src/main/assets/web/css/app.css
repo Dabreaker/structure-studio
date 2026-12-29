@@ -481,3 +481,35 @@ body.play-mode #viewport-wrap { background: #000; }
 .hotbar-more canvas { display: none; }
 .hotbar-more.filled canvas { display: block; }
 .hotbar-more.filled { font-size: 0; }
+
+/* ────────── play mode: survival HUD ────────── */
+#survival-bar { display: none; position: absolute; left: 50%; bottom: 66px; transform: translateX(-50%); flex-direction: column; gap: 2px; pointer-events: none; z-index: 6; }
+#survival-bar.show { display: flex; }
+.sbar-row { display: flex; gap: 2px; justify-content: center; }
+.sbar-slot { width: 18px; height: 18px; filter: drop-shadow(0 1px 1px rgba(0,0,0,.75)); }
+.sbar-slot svg { display: block; width: 100%; height: 100%; }
+
+#break-ring { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; transform: translate(-50%, -50%); border-radius: 50%; opacity: 0; pointer-events: none; z-index: 6; transition: opacity .08s;
+  background: conic-gradient(#ffd75e var(--p, 0%), rgba(255,255,255,.12) var(--p, 0%));
+  -webkit-mask: radial-gradient(circle, transparent 56%, #000 58%); mask: radial-gradient(circle, transparent 56%, #000 58%); }
+#break-ring.show { opacity: 1; }
+
+#touch-zone { zoom: var(--touch-scale, 1.1); }
+
+/* ────────── crosshair variants ────────── */
+#crosshair.x-dot::before, #crosshair.x-dot::after { display: none; }
+#crosshair.x-dot { width: 5px; height: 5px; border-radius: 50%; background: #eaffea; box-shadow: 0 0 3px rgba(0,0,0,.9); }
+#crosshair.x-plus::before { left: 7px; width: 4px; }
+#crosshair.x-plus::after { top: 7px; height: 4px; }
+
+/* ────────── survival bag ────────── */
+.bag-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; max-height: 46vh; overflow-y: auto; margin: 10px 0; padding: 4px; }
+.bag-tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 2px 4px; border-radius: 8px; border: 1px solid transparent; background: rgba(255,255,255,.04); color: inherit; cursor: pointer; }
+.bag-tile:hover { border-color: var(--accent); background: rgba(142,224,74,.1); }
+.bag-tile canvas { image-rendering: pixelated; width: 36px; height: 36px; }
+.bag-name { font-size: 8.5px; color: #b8cdb0; text-align: center; line-height: 1.2; max-width: 66px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.bag-count { position: absolute; right: 4px; top: 2px; font-size: 10px; font-weight: 700; color: #fff; text-shadow: 0 1px 2px #000; }
+.bag-eat { position: absolute; left: 4px; top: 2px; font-size: 9px; padding: 1px 5px; border-radius: 6px; border: 0; background: #8ee04a; color: #12300a; font-weight: 700; cursor: pointer; }
+.bag-empty { grid-column: 1 / -1; color: var(--txt-dim); font-size: 12px; text-align: center; padding: 18px 8px; }
+.pt-btn { position: relative; }
+.pt-badge { position: absolute; right: 1px; bottom: 0; font-size: 8px; font-weight: 800; color: #ffd75e; text-shadow: 0 1px 1px #000; pointer-events: none; }

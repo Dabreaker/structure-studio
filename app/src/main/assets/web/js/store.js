@@ -222,6 +222,17 @@
     });
   }
 
+  // One undoable edit for a whole list of cell writes (play-mode paste from clipboard).
+  function applyCells(cellList, label) {
+    return atomicEdit(label || 'Paste', function (api) {
+      for (var i = 0; i < cellList.length; i++) {
+        var c = cellList[i];
+        if (!inBounds(c.x | 0, c.y | 0, c.z | 0)) continue;
+        api.set(c.x | 0, c.y | 0, c.z | 0, { id: c.id, states: cloneStates(c.states || {}), layer: state.activeLayerId, water: !!c.water });
+      }
+    });
+  }
+
   function fillInRegion(region, blockId, states) {
     return atomicEdit('Fill selection', function (api) {
       for (var x = region.min[0]; x <= region.max[0]; x++)
@@ -509,7 +520,7 @@
     key: key, parseKey: parseKey, inBounds: inBounds,
     undo: undo, redo: redo,
     setBlock: setBlock,
-    fillRegion: fillRegion, lineRegion: lineRegion, sphereRegion: sphereRegion,
+    fillRegion: fillRegion, lineRegion: lineRegion, sphereRegion: sphereRegion, applyCells: applyCells,
     replaceBlocks: replaceBlocks, deleteInRegion: deleteInRegion, fillInRegion: fillInRegion,
     transformRegion: transformRegion, moveRegion: moveRegion, copyRegionTo: copyRegionTo, setWaterlogged: setWaterlogged,
     regionCells: regionCells,
