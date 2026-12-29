@@ -1,0 +1,66 @@
+plugins {
+    id 'com.android.application'
+}
+
+def mcAssetsOut = "${buildDir}/generated/mc-assets"
+def webAssetsOut = "${buildDir}/generated/web-assets"
+
+android {
+    namespace 'com.dabreakr.craft'
+    compileSdk 36
+    buildToolsVersion '36.0.0'
+
+    defaultConfig {
+        applicationId 'com.dabreakr.craft'
+        minSdk 29          // Android 10+ (WebView, MediaStore Downloads)
+        targetSdk 36
+        versionCode 1
+        versionName '1.0.0'
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    // Vanilla Bedrock assets are NOT committed. They are fetched from Mojang's
+    // bedrock-samples repo by the `pullMcAssets` task below and merged in at
+    // build time from ${buildDir}/generated/web-assets.
+    sourceSets {
+        main {
+            assets.srcDir(webAssetsOut)
+        }
+    }
+}
+
+// Pulls vanilla textures/catalog from github.com/Mojang/bedrock-samples (needs network + python3).
+// Skipped automatically when the outputs already exist; run with -PforceAssets to re-fetch.
+tasks.register('pullMcAssets', Exec) {
+    group = 'mc assets'
+    description = 'Fetches vanilla Bedrock textures + block catalog (not committed to git).'
+    outputs.dir(mcAssetsOut)
+    onlyIf { project.hasProperty('forceAssets') || !file("${mcAssetsOut}/atlas.png").exists() }
+    commandLine 'python3', "${rootDir}/scripts/pull_mc_assets.py",
+            '--out', mcAssetsOut, '--work', "${buildDir}/mc-assets-src"
+}
+
+tasks.register('mergeWebAssets', Copy) {
+    group = 'mc assets'
+    description = 'Stages generated mc/ assets for the APK asset merger.'
+    dependsOn tasks.named('pullMcAssets')
+    from(mcAssetsOut) { into 'web/mc' }
+    into(webAssetsOut)
+}
+
+preBuild.dependsOn tasks.named('mergeWebAssets')
+
+dependencies {
+    // FileProvider for sharing .mcstructure exports
+    implementation 'androidx.core:core:1.13.1'
+}

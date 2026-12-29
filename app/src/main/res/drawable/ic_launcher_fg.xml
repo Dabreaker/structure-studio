@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Simple lime isometric cube outline — the Structure Studio mark. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="14" android:translateY="14" android:scaleX="0.74" android:scaleY="0.74">
+        <path android:pathData="M54 6 L100 32 L100 80 L54 106 L8 80 L8 32 Z"
+            android:fillColor="#141c11"
+            android:strokeColor="#8ee04a"
+            android:strokeWidth="6"
+            android:strokeLineJoin="round" />
+        <path android:pathData="M54 6 L54 56 M8 32 L54 56 L100 32"
+            android:strokeColor="#8ee04a"
+            android:strokeWidth="6"
+            android:strokeLineJoin="round" />
+        <path android:pathData="M54 56 L54 106"
+            android:strokeColor="#8ee04a"
+            android:strokeWidth="6" />
+    </group>
+</vector>

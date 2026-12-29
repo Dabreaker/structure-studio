@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#141414">
+<title>Structure Studio — Minecraft Structure Builder</title>
+<link rel="stylesheet" href="css/app.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%237ec850'/><rect y='10' width='16' height='6' fill='%2379553a'/></svg>">
+</head>
+<body>
+<div id="app">
+
+  <!-- ═══ TOP BAR ═══ -->
+  <header id="topbar">
+    <div class="brand">
+      <svg class="app-ico" viewBox="0 0 24 24" aria-hidden="true">
+        <path fill="#6abe30" d="M2 6.5 12 2l10 4.5v11L12 22 2 17.5z"/>
+        <path fill="#8a5a3b" d="M2 6.5 12 11v11L2 17.5z" opacity=".85"/>
+        <path fill="#7a4f33" d="M22 6.5 12 11v11l10-4.5z" opacity=".6"/>
+        <path fill="#55a03a" d="M2 6.5 12 2l10 4.5-10 4.5z"/>
+      </svg>
+      <div class="brand-txt"><strong>Structure Studio</strong><span>MC Structure Builder</span></div>
+    </div>
+    <div class="top-actions">
+      <button id="btnUndo" class="icon-btn" title="Undo (Ctrl+Z)" aria-label="Undo">
+        <svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4 9h9a6 6 0 0 1 0 12h-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <button id="btnRedo" class="icon-btn" title="Redo (Ctrl+Y)" aria-label="Redo">
+        <svg viewBox="0 0 24 24"><path d="m15 14 5-5-5-5M20 9h-9a6 6 0 0 0 0 12h3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <span class="v-div"></span>
+      <button id="btnSave" class="icon-btn" title="Save build (Ctrl+S)" aria-label="Save">
+        <svg viewBox="0 0 24 24"><path d="M5 3h11l4 4v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8 3v5h7V3M8 22v-8h8v8" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+      </button>
+      <button id="btnLoad" class="icon-btn" title="Open saved build" aria-label="Open">
+        <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+      </button>
+      <button id="btnImport" class="icon-btn" title="Import .mcstructure" aria-label="Import">
+        <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <button id="btnExport" class="primary-btn" title="Export as .mcstructure">
+        <svg viewBox="0 0 24 24"><path d="M12 15V3m0 0 4 4m-4-4L8 7M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>Export</span>
+      </button>
+      <span class="v-div"></span>
+      <button id="btnSettings" class="icon-btn" title="Settings" aria-label="Settings">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.01a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.01a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+      </button>
+      <button id="btnHelp" class="icon-btn" title="Help & shortcuts" aria-label="Help">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9.5 9a2.5 2.5 0 0 1 4.6 1.5c0 1.7-2.1 2-2.1 3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="17" r="0.6" fill="currentColor" stroke="currentColor" stroke-width="1.4"/></svg>
+      </button>
+      <button id="btnPanel" class="icon-btn only-mobile" title="Toggle blocks panel" aria-label="Toggle panel">
+        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15 4v16" stroke="currentColor" stroke-width="2"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- ═══ WORKSPACE ═══ -->
+  <main id="workspace">
+
+    <!-- left tool rail -->
+    <aside id="rail" role="toolbar" aria-orientation="vertical"></aside>
+
+    <!-- 3D viewport -->
+    <div id="viewport-wrap">
+      <canvas id="gl"></canvas>
+
+      <div id="view-presets">
+        <button data-view="iso" class="chip active" title="Isometric view">Iso</button>
+        <button data-view="front" class="chip" title="Front view (north)">Front</button>
+        <button data-view="side" class="chip" title="Side view (east)">Side</button>
+        <button data-view="top" class="chip" title="Top view">Top</button>
+        <button id="btnOrtho" class="chip" title="Toggle perspective / orthographic camera">Ortho</button>
+        <button id="btnGrid" class="chip active" title="Toggle build grid (G)">Grid</button>
+        <button id="btnAO" class="chip active" title="Toggle ambient occlusion">AO</button>
+      </div>
+
+      <div id="selection-bar" class="hidden">
+        <span id="selection-info">Selection</span>
+        <button data-sel-op="fill" title="Fill selection with selected block">Fill</button>
+        <button data-sel-op="delete" title="Delete blocks in selection (Del)">Delete</button>
+        <button data-sel-op="rotCW" title="Rotate 90° clockwise">⟳ 90°</button>
+        <button data-sel-op="rotCCW" title="Rotate 90° counter-clockwise">⟲ 90°</button>
+        <button data-sel-op="mirrorX" title="Mirror across X">Mirror X</button>
+        <button data-sel-op="mirrorZ" title="Mirror across Z">Mirror Z</button>
+        <button data-sel-op="dup" title="Duplicate selection above original">Duplicate</button>
+        <button data-sel-op="layer" title="Move selection to active layer">→ Layer</button>
+        <button data-sel-op="clear" class="danger" title="Clear selection (Esc)">✕</button>
+      </div>
+
+      <div id="hud">
+        <span id="hud-coords">—</span>
+        <span class="hud-sep"></span>
+        <span id="hud-blocks">0 blocks</span>
+        <span class="hud-sep"></span>
+        <span id="hud-size">32×32×32</span>
+      </div>
+    </div>
+
+    <!-- right panel -->
+    <aside id="panel">
+      <div id="panel-tabs">
+        <button class="tab active" data-tab="blocks">Blocks</button>
+        <button class="tab" data-tab="tools">Tools</button>
+        <button class="tab" data-tab="layers">Layers</button>
+      </div>
+
+      <section id="tab-blocks" class="tab-page active">
+        <div id="palette-search-wrap">
+          <svg viewBox="0 0 24 24" class="search-ico"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m20 20-3.8-3.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <input id="palette-search" type="text" placeholder="Search 1,553 blocks…" autocomplete="off" spellcheck="false">
+          <button id="palette-clear" title="Clear search">✕</button>
+        </div>
+        <div id="palette-filters">
+          <button class="chip active" data-filter="all">All</button>
+          <button class="chip" data-filter="favorites">★ Favorites</button>
+          <button class="chip" data-filter="recent">Recent</button>
+        </div>
+        <div id="states-box" class="hidden">
+          <div class="states-title">Block states</div>
+          <div id="states-form"></div>
+        </div>
+        <div id="palette-grid" tabindex="0" aria-label="Block palette"><div id="palette-loading">Loading block catalog…</div></div>
+        <div id="palette-footer"><span id="palette-count"></span><button id="btn-random-block" title="Surprise me — pick a random block">🎲</button></div>
+      </section>
+
+      <section id="tab-tools" class="tab-page"></section>
+
+      <section id="tab-layers" class="tab-page">
+        <div id="layers-head"><span>Layers</span><button id="btn-add-layer" class="mini-btn">+ New layer</button></div>
+        <p class="hint">Layers are editor-side groups. Hidden layers are not exported into the 3D preview, but everything is included in the exported .mcstructure.</p>
+        <div id="layers-list"></div>
+      </section>
+    </aside>
+  </main>
+
+  <!-- ═══ STATUS BAR ═══ -->
+  <footer id="statusbar">
+    <span id="status-tool">Place</span>
+    <span class="status-flex"></span>
+    <span id="status-msg"></span>
+  </footer>
+</div>
+
+<!-- ═══ DIALOGS ═══ -->
+<div id="overlay" class="hidden"></div>
+
+<div id="dialog-save" class="dialog hidden" role="dialog" aria-modal="true">
+  <h2>Save build</h2>
+  <label class="field-label" for="save-name">Build name</label>
+  <input id="save-name" class="text-input" type="text" placeholder="My epic castle" maxlength="64" autocomplete="off">
+  <div class="dialog-actions">
+    <button class="ghost-btn" data-close>Cancel</button>
+    <button class="primary-btn" id="btn-save-confirm">Save</button>
+  </div>
+  <h3 class="dialog-sub">Saved builds</h3>
+  <div id="save-list" class="save-list"></div>
+</div>
+
+<div id="dialog-export" class="dialog hidden" role="dialog" aria-modal="true">
+  <h2>Export .mcstructure</h2>
+  <p class="hint">Writes a Minecraft: Bedrock <code>.mcstructure</code> file with your full build (palette, block states, waterlogged blocks, block entities).</p>
+  <label class="field-label" for="export-name">Filename</label>
+  <input id="export-name" class="text-input" type="text" value="structure.mcstructure" maxlength="64" autocomplete="off" spellcheck="false">
+  <div id="export-summary" class="export-summary"></div>
+  <div class="dialog-actions">
+    <button class="ghost-btn" data-close>Cancel</button>
+    <button class="ghost-btn" id="btn-export-download">Download</button>
+    <button class="primary-btn" id="btn-export-share">Share…</button>
+  </div>
+</div>
+
+<div id="dialog-settings" class="dialog hidden" role="dialog" aria-modal="true">
+  <h2>Settings</h2>
+  <div class="settings-grid">
+    <label class="setting-row"><span>Ambient occlusion</span><input type="checkbox" id="opt-ao" checked></label>
+    <label class="setting-row"><span>Show grid</span><input type="checkbox" id="opt-grid" checked></label>
+    <label class="setting-row"><span>Brightness</span><input type="range" id="opt-brightness" min="50" max="160" value="100"></label>
+    <label class="setting-row"><span>Block preview opacity</span><input type="range" id="opt-ghost" min="10" max="80" value="35"></label>
+  </div>
+
+  <h3 class="dialog-sub">Structure size</h3>
+  <div class="size-grid">
+    <label>X<input id="size-x" type="number" min="1" max="64" class="text-input"></label>
+    <label>Y<input id="size-y" type="number" min="1" max="128" class="text-input"></label>
+    <label>Z<input id="size-z" type="number" min="1" max="64" class="text-input"></label>
+    <button class="ghost-btn" id="btn-apply-size">Apply</button>
+  </div>
+  <p class="hint">Shrinking crops blocks outside the new bounds. Bedrock hard limit: 64×384×64 (this editor caps height at 128).</p>
+
+  <h3 class="dialog-sub">Danger zone</h3>
+  <button class="danger-btn" id="btn-clear-all">Clear entire structure…</button>
+
+  <h3 class="dialog-sub">About</h3>
+  <p class="hint" id="about-text">Structure Studio — a Minecraft: Bedrock structure builder. Block textures &amp; data © Mojang Studios (from the official bedrock-samples repo, pulled at build time). Not affiliated with Mojang or Microsoft. App is a fan-made tool; built files are for personal use.</p>
+  <div class="dialog-actions"><button class="primary-btn" data-close>Done</button></div>
+</div>
+
+<div id="dialog-help" class="dialog hidden" role="dialog" aria-modal="true">
+  <h2>Help &amp; gestures</h2>
+  <div class="help-cols">
+    <div>
+      <h3 class="dialog-sub">Build</h3>
+      <ul class="help-list">
+        <li><b>Place</b> — tap / click to place the selected block on a face.</li>
+        <li><b>Erase</b> — remove blocks (long-press or right-click with Place also erases).</li>
+        <li><b>Fill / Line / Sphere</b> — drag between two corners; release to commit.</li>
+        <li><b>Select</b> — drag a box; then use the selection bar (fill, delete, rotate, mirror, duplicate, move to layer).</li>
+        <li><b>Move</b> — drag an existing selection to reposition it.</li>
+        <li><b>Replace</b> — click any block to swap every block of that type for the selected one (inside the selection if active, else everywhere).</li>
+        <li><b>Eyedropper</b> — pick the block from a placed block.</li>
+      </ul>
+    </div>
+    <div>
+      <h3 class="dialog-sub">Camera &amp; shortcuts</h3>
+      <ul class="help-list">
+        <li>Orbit: drag · Pan: right-drag / two-finger · Zoom: wheel / pinch</li>
+        <li><b>Ctrl+Z / Ctrl+Y</b> undo / redo · <b>Del</b> delete selection</li>
+        <li><b>1–9</b> tools · <b>G</b> grid · <b>Esc</b> clear selection</li>
+        <li><b>Ctrl+S</b> save · <b>Ctrl+E</b> export</li>
+        <li>States (facing, half, waterlogged…) are chosen under <i>Block states</i> in the Blocks tab.</li>
+        <li>Export writes layer 1 (water) back as waterlogged blocks automatically.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="dialog-actions"><button class="primary-btn" data-close>Got it</button></div>
+</div>
+
+<div id="toast-wrap" aria-live="polite"></div>
+
+<input id="file-import" type="file" accept=".mcstructure,application/octet-stream" class="hidden">
+
+<script src="js/three.min.js"></script>
+<script src="js/nbt.js"></script>
+<script src="js/store.js"></script>
+<script src="js/mesh.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

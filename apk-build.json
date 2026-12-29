@@ -1,0 +1,14 @@
+{
+  "name": "structure-studio",
+  "projectDir": ".",
+  "gradleTask": ":app:assembleDebug",
+  "apkGlob": "app/build/outputs/apk/debug/*.apk",
+  "apkName": "structure-studio-{shortsha}.apk",
+  "blobPath": "apk/structure-studio/structure-studio-{shortsha}.apk",
+  "sdk": {
+    "platform": "android-36",
+    "buildTools": "36.0.0",
+    "ndk": "29.0.14206865",
+    "cmake": "3.31.6"
+  }
+}
