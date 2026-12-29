@@ -67,10 +67,12 @@ tasks.register('verifyMcAssets') {
     description = 'Fails the build if the generated vanilla assets are missing or malformed.'
     dependsOn tasks.named('mergeWebAssets')
     doLast {
+        def expected = ['web/mc/catalog.json': 50000, 'web/mc/atlas.json': 50000,
+                        'web/mc/atlas.png': 20000, 'web/mc/manifest.json': 50]
         def missing = []
-        ['web/mc/catalog.json', 'web/mc/atlas.json', 'web/mc/atlas.png', 'web/mc/manifest.json'].each { rel ->
+        expected.each { rel, minBytes ->
             def f = file("${webAssetsOut}/${rel}")
-            if (!f.isFile() || f.length() < 1000) missing << rel
+            if (!f.isFile() || f.length() < minBytes) missing << "${rel} (${f.isFile() ? f.length() + 'B' : 'absent'})"
         }
         if (!missing.isEmpty()) {
             throw new GradleException("Vanilla assets missing/empty in ${webAssetsOut}: ${missing.join(', ')} — the APK would ship with a dead block catalog. See the pullMcAssets output above.")
