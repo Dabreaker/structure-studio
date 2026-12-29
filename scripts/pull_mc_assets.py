@@ -256,6 +256,10 @@ def main():
             if m:
                 names[m.group(1)] = m.group(2).strip()
 
+    # Bedrock legacy ids whose vanilla display names predate wood-type naming —
+    # surface them as Oak* so users searching "oak door" find minecraft:wooden_door.
+    names['wooden_door'] = 'Oak Door'
+
     # ---- block state schema from vanilla data
     prop_schema = {}
     for p in van['block_properties']:
@@ -525,11 +529,13 @@ def shape_of(bid):
         return 'pane'
     if bid.endswith('_door'):
         return 'door'
-    if bid.endswith('_trapdoor'):
+    if bid == 'trapdoor' or bid.endswith('_trapdoor'):
         return 'trapdoor'
+    if bid == 'fence' or bid.endswith('_fence'):
+        return 'fence'
     if bid.endswith('_pressure_plate'):
         return 'plate'
-    if bid.endswith('_carpet'):
+    if bid == 'carpet' or bid.endswith('_carpet'):
         return 'carpet'
     if bid == 'snow_layer':
         return 'snowlayer'

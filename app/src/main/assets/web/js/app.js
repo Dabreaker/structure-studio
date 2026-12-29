@@ -1075,7 +1075,8 @@
     get scene() { return scene; },
     get camera() { return camera; },
     get renderer() { return renderer; },
-    get gridHelper() { return gridHelper; }
+    get gridHelper() { return gridHelper; },
+    get cam() { return cam; }
   };
 
   // ══════════ render loop ══════════

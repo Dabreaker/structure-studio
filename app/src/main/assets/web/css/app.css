@@ -452,3 +452,32 @@ body.play-mode #viewport-wrap { background: #000; }
 /* pause menu */
 .pause-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 #btn-exit-play { grid-column: 1 / -1; }
+
+/* play builder-tools strip */
+#play-tools { position: absolute; left: 10px; top: 84px; display: flex; flex-direction: column; gap: 6px; pointer-events: auto; z-index: 5; }
+#pt-list { display: flex; flex-direction: column; gap: 6px; }
+#play-tools.collapsed #pt-list { display: none; }
+.pt-btn {
+  width: 42px; height: 42px; border-radius: 10px; border: 2px solid rgba(142, 224, 74, .25);
+  background: rgba(9, 13, 9, .68); color: #b9ec93; display: flex; align-items: center; justify-content: center; padding: 0;
+}
+.pt-btn svg { width: 22px; height: 22px; }
+.pt-btn:hover { border-color: rgba(142, 224, 74, .6); }
+.pt-btn.active { border-color: #ffd75e; color: #ffd75e; background: rgba(60, 48, 10, .72); }
+.pt-sep { height: 1px; background: rgba(142, 224, 74, .25); margin: 2px 4px; }
+#anchor-chip { left: 10px; top: 10px; display: none; }
+#anchor-chip.show { display: block; }
+@media (pointer: coarse) {
+  .pt-btn { width: 48px; height: 48px; }
+}
+
+/* block picker dialog */
+.blockpick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; max-height: 46vh; overflow-y: auto; margin: 10px 0; padding: 4px; }
+.bp-tile { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 2px; border-radius: 8px; border: 1px solid transparent; background: rgba(255,255,255,.04); color: inherit; cursor: pointer; }
+.bp-tile:hover { border-color: var(--accent); background: rgba(142,224,74,.1); }
+.bp-tile canvas { image-rendering: pixelated; width: 36px; height: 36px; }
+.bp-name { font-size: 8.5px; color: #b8cdb0; text-align: center; line-height: 1.2; max-width: 64px; overflow: hidden; }
+.hotbar-more { font-size: 26px; color: #b9ec93; font-weight: 400; }
+.hotbar-more canvas { display: none; }
+.hotbar-more.filled canvas { display: block; }
+.hotbar-more.filled { font-size: 0; }

@@ -46,8 +46,17 @@
         var alongX = (c === 'east' || c === 'west');
         return alongX ? [box(0.4125, 0, 0, 0.5875, 1, 1)] : [box(0, 0, 0.4125, 1, 1, 0.5875)];
       }
-      case 'trapdoor':
+      case 'trapdoor': {
+        if (s.open_bit) {
+          // open trapdoor = full-height thin vertical panel, hinged at the facing edge
+          var d = Number(s.direction) || 0; // 0/1 along X hinge on z, 2/3 along Z hinge on x
+          if (d === 0) return [box(0, 0, 0.8125, 1, 1, 1)];
+          if (d === 1) return [box(0, 0, 0, 1, 1, 0.1875)];
+          if (d === 2) return [box(0.8125, 0, 0, 1, 1, 1)];
+          return [box(0, 0, 0, 0.1875, 1, 1)];
+        }
         return s.upside_down_bit ? [box(0, 0.8125, 0, 1, 1, 1)] : [box(0, 0, 0, 1, 0.1875, 1)];
+      }
       case 'fence_gate': {
         var c2 = String(s.cardinal_direction || s.direction_facing || 'south');
         var alongX2 = (c2 === 'east' || c2 === 'west');
@@ -232,7 +241,19 @@
       var x = pos[0], y = pos[1], z = pos[2];
       var info = atlas.blocks[cell.id];
       if (!info) {
-        info = { faces: { up: 0, down: 0, north: 0, south: 0, east: 0, west: 0 }, shape: 'cube', ao: 1, render: 'cube' };
+        var stem = cell.id.replace(/^minecraft:/, '');
+        var guess = 'cube';
+        if (/(^|_)stairs$/.test(stem)) guess = 'stairs';
+        else if (/(^|_)slab$/.test(stem)) guess = 'slab';
+        else if (/(^|_)trapdoor$/.test(stem)) guess = 'trapdoor';
+        else if (/(^|_)door$/.test(stem)) guess = 'door';
+        else if (/(^|_)fence$/.test(stem)) guess = 'fence';
+        else if (/(^|_)fence_gate$/.test(stem)) guess = 'fence_gate';
+        else if (/(^|_)wall$/.test(stem)) guess = 'wall';
+        else if (/(^|_)pane$/.test(stem)) guess = 'pane';
+        else if (/(^|_)carpet$/.test(stem)) guess = 'carpet';
+        else if (/(^|_)pressure_plate$/.test(stem)) guess = 'plate';
+        info = { faces: { up: 0, down: 0, north: 0, south: 0, east: 0, west: 0 }, shape: guess, ao: 1, render: 'cube' };
       }
       if (info.render === 'invisible') return;
       var acc = info.render === 'translucent' ? translucent : (info.render === 'cutout' ? cutout : opaque);

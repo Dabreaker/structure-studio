@@ -31,8 +31,11 @@
   var joyActive = false, joyId = -1, joyOrigin = { x: 0, y: 0 }, joyVec = { x: 0, y: 0 };
   var lookId = -1, lookLast = { x: 0, y: 0 };
   var jumpRequested = 0, flyTapTimes = [];
+  var jumpHeld = false;
   var lastFrame = 0;
   var hotbarPoll = 0;
+  var anchorCell = null, anchorHelper = null;
+  var pickedBlockId = null;
 
   // ───────────────────────── chunk meshing (bucket then build) ─────────────────────────
   function chunkKeyOf(cx, cy, cz) { return cx + ',' + cy + ',' + cz; }
@@ -181,6 +184,8 @@
 
   window.addEventListener('resize', function () { layoutCamera(); });
 
+
+
   // ───────────────────────── sky, sun, moon, stars, clouds, rain ─────────────────────────
   function makeGlowTexture(inner, outer) {
     var c = document.createElement('canvas'); c.width = c.height = 128;
@@ -209,14 +214,14 @@
       starPos.push(r * Math.cos(theta) * Math.sin(phi), r * Math.cos(phi), r * Math.sin(theta) * Math.sin(phi));
     }
     starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPos, 3));
-    stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0 }));
+    stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0, fog: false }));
     scene.add(stars);
 
     // sun & moon sprites
-    sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeGlowTexture('#fffbe0', '#ffd24d'), transparent: true, depthWrite: false, depthTest: false }));
+    sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeGlowTexture('#fffbe0', '#ffd24d'), transparent: true, depthWrite: false, depthTest: false, fog: false }));
     sunSprite.scale.set(90, 90, 1);
     scene.add(sunSprite);
-    moonSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeGlowTexture('#f4f4ff', '#9aa4c0'), transparent: true, depthWrite: false, depthTest: false }));
+    moonSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeGlowTexture('#f4f4ff', '#9aa4c0'), transparent: true, depthWrite: false, depthTest: false, fog: false }));
     moonSprite.scale.set(52, 52, 1);
     scene.add(moonSprite);
 
@@ -235,7 +240,7 @@
     }
     var cloudTex = new THREE.CanvasTexture(cCanvas);
     for (var j = 0; j < 14; j++) {
-      var mat = new THREE.SpriteMaterial({ map: cloudTex, transparent: true, opacity: 0.82, depthWrite: false });
+      var mat = new THREE.SpriteMaterial({ map: cloudTex, transparent: true, opacity: 0.82, depthWrite: false, fog: false });
       var spr = new THREE.Sprite(mat);
       spr.scale.set(26 + Math.random() * 18, 13 + Math.random() * 8, 1);
       spr.position.set(Math.random() * 140 - 38, 40 + Math.random() * 6, Math.random() * 140 - 38);
@@ -248,7 +253,7 @@
     var rainPos = new Float32Array(150 * 3);
     for (var k = 0; k < 150; k++) resetRainDrop(rainPos, k, true);
     rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
-    rainPoints = new THREE.Points(rainGeo, new THREE.PointsMaterial({ color: 0xa8c8e8, size: 0.14, transparent: true, opacity: 0.85 }));
+    rainPoints = new THREE.Points(rainGeo, new THREE.PointsMaterial({ color: 0xa8c8e8, size: 0.14, transparent: true, opacity: 0.85, fog: false }));
     rainPoints.visible = false;
     scene.add(rainPoints);
 
@@ -285,8 +290,8 @@
     var fogHex = (sc.fogCol[0] << 16) | (sc.fogCol[1] << 8) | sc.fogCol[2];
     renderer.setClearColor(skyHex, 1);
     scene.fog.color.setHex(fogHex);
-    scene.fog.near = 55;
-    scene.fog.far = 185;
+    scene.fog.near = 70;
+    scene.fog.far = 240;
 
     var warm = Math.max(0, 1 - Math.abs(sc.elev) * 3.2); // horizon warmth at dawn/dusk
     sunLight.color.setRGB(1, 1 - warm * 0.35, 1 - warm * 0.55);
@@ -402,7 +407,7 @@
     // vertical
     if (player.flying) {
       var lift = 0;
-      if (keys['Space']) lift += 1;
+      if (keys['Space'] || jumpHeld) lift += 1;
       if (keys['KeyC']) lift -= 1;
       player.vy = lift * FLY * 0.85;
     } else if (player.inWater) {
@@ -531,12 +536,37 @@
     rebuildSomeChunks([x + ',' + y + ',' + z]);
   }
 
+  // Bedrock-style placement: directional blocks face the player who placed them
+  function orientForYaw(id, states, yaw) {
+    var s = Object.assign({}, states);
+    var fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    var dir = Math.abs(fx) > Math.abs(fz) + 1e-9 ? (fx > 0 ? 0 : 1) : (fz > 0 ? 2 : 3); // 0 E · 1 W · 2 S · 3 N
+    var cardinal = Math.abs(fx) > Math.abs(fz) ? (fx > 0 ? 'east' : 'west') : (fz > 0 ? 'south' : 'north');
+    var stem = String(id).replace(/^minecraft:/, '');
+    if (/stairs$/.test(stem) && 'weirdo_direction' in s) s.weirdo_direction = dir;
+    else if (/trapdoor$/.test(stem) && 'direction' in s) s.direction = dir;
+    else if (/(_door|fence_gate)$/.test(stem)) {
+      if ('cardinal_direction' in s) s.cardinal_direction = cardinal;
+      else if ('direction' in s) s.direction = dir;
+    }
+    return s;
+  }
+
   function doPlace() {
     var hit = raycastFromCamera(REACH);
     var selectedId = (window.Editor && window.Editor.selectedBlock) || 'minecraft:oak_planks';
     var states = window.Editor && window.Editor.selectedStates ? window.Editor.selectedStates : {};
     var statesCopy = {};
     for (var k in states) if (Object.prototype.hasOwnProperty.call(states, k)) statesCopy[k] = states[k];
+    statesCopy = orientForYaw(selectedId, statesCopy, player.yaw);
+    if (hit) {
+      var stem0 = String(selectedId).replace(/^minecraft:/, '');
+      if (/stairs$|trapdoor$/.test(stem0) && 'upside_down_bit' in statesCopy) {
+        statesCopy.upside_down_bit = hit.normal[1] === -1; // place on ceilings upside-down
+      } else if (/_slab$/.test(stem0) && 'vertical_half' in statesCopy) {
+        statesCopy.vertical_half = hit.normal[1] === -1 ? 'top' : 'bottom';
+      }
+    }
 
     var tx, ty, tz;
     if (hit) {
@@ -610,6 +640,8 @@
     if (!active) return;
     var tag = (e.target.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
+    var openDlg = document.querySelector('.dialog:not(.hidden)');
+    if (openDlg) return; // a dialog owns the keyboard while open (ui.js closes it on Escape)
     keys[e.code] = true;
 
     if (e.code === 'Space') {
@@ -625,11 +657,21 @@
       return;
     }
     if (e.code === 'KeyF') { toggleFly(); return; }
-    if (e.code === 'Escape') { togglePauseMenu(); return; }
+    if (e.code === 'KeyQ') { toggleAnchor(); return; }
+    if (e.code === 'KeyG') { doFillBlock(); return; }
+    if (e.code === 'KeyL') { doLineBlock(); return; }
+    if (e.code === 'KeyO') { doSphereBlock(); return; }
+    if (e.code === 'KeyR') { doReplaceBlock(); return; }
+    if (e.code === 'KeyV') { doEyedropper(); return; }
+    if (e.code === 'Escape') {
+      togglePauseMenu();
+      e.stopPropagation(); // we consumed Escape — ui.js's global handler must not re-close the menu we just opened
+      return;
+    }
     if (e.code === 'KeyE') { exitPlay(); return; }
     var digit = parseInt(e.key, 10);
     if (digit >= 1 && digit <= 9) { selectHotbarSlot(digit - 1); return; }
-  });
+  }, true); // capture so we see pre-close dialog state and never double-toggle the pause menu
   window.addEventListener('keyup', function (e) { keys[e.code] = false; });
   window.addEventListener('blur', function () { keys = {}; breakHeld = false; });
 
@@ -646,6 +688,7 @@
 
   // ───────────────────────── input: mouse (pointer lock on desktop) ─────────────────────────
   var pointerLocked = false;
+  var lockEngagedAt = 0;
   var inputBound = false;
 
   function setupMouse() {
@@ -661,6 +704,7 @@
     canvasEl.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     document.addEventListener('pointerlockchange', function () {
       pointerLocked = document.pointerLockElement === canvasEl;
+      if (pointerLocked) lockEngagedAt = Date.now();
       var hint = document.getElementById('play-hint');
       if (hint) hint.classList.toggle('hidden', pointerLocked || isTouchDevice());
       // Esc (browser-reserved) releases pointer lock: surface the pause menu so the mouse is free
@@ -668,7 +712,11 @@
     });
     document.addEventListener('mousemove', function (e) {
       if (!active || !pointerLocked) return;
-      player.yaw -= (e.movementX || 0) * 0.0023;
+      // browsers flush stale deltas from the pre-lock position as giant synthetic mousemove events — skip them entirely
+      if (Date.now() - lockEngagedAt < 300) return;
+      var dmx = e.movementX || 0, dmy = e.movementY || 0;
+      if (Math.abs(dmx) > 180 || Math.abs(dmy) > 180) return;
+      player.yaw -= dmx * 0.0023;
       player.pitch -= (e.movementY || 0) * 0.0023;
       player.pitch = Math.max(-1.45, Math.min(1.45, player.pitch));
     });
@@ -753,7 +801,17 @@
     // action buttons
     bindHoldButton('btn-play-break', function () { doBreak(); }, true);
     bindTapButton('btn-play-place', function () { doPlace(); });
-    bindTapButton('btn-play-jump', function () { jumpRequested = 1; });
+    var jumpBtn = document.getElementById('btn-play-jump');
+    if (jumpBtn) {
+      var jOn = function (e) { e.preventDefault(); e.stopPropagation(); if (!active) return; jumpHeld = true; if (!player.flying) jumpRequested = 1; };
+      var jOff = function (e) { if (e) { e.preventDefault(); e.stopPropagation(); } jumpHeld = false; };
+      jumpBtn.addEventListener('touchstart', jOn, { passive: false });
+      jumpBtn.addEventListener('touchend', jOff, { passive: false });
+      jumpBtn.addEventListener('touchcancel', jOff, { passive: false });
+      jumpBtn.addEventListener('mousedown', jOn);
+      jumpBtn.addEventListener('mouseup', jOff);
+      jumpBtn.addEventListener('mouseleave', jOff);
+    }
     bindTapButton('btn-play-fly', function () { toggleFly(); });
   }
 
@@ -839,12 +897,30 @@
       slot.addEventListener('click', function () { selectHotbarSlot(i); });
       bar.appendChild(slot);
     });
+    // 10th tile: “+” opens the full block picker (or shows the currently placed custom pick)
+    var more = document.createElement('button');
+    more.className = 'hotbar-slot hotbar-more' + (pickedBlockId ? ' filled' : '');
+    if (pickedBlockId) {
+      var cv2 = document.createElement('canvas');
+      cv2.width = 42; cv2.height = 42;
+      drawBlockIcon(cv2, pickedBlockId);
+      more.appendChild(cv2);
+      more.setAttribute('data-block', pickedBlockId);
+      more.title = 'Current pick: ' + blockLabel(pickedBlockId) + ' — click to choose another';
+    } else {
+      more.textContent = '+';
+      more.title = 'Place any block…';
+    }
+    more.addEventListener('click', openBlockPicker);
+    bar.appendChild(more);
+
     var nameEl = document.getElementById('play-block-name');
-    if (nameEl) nameEl.textContent = blockLabel(ids[selectedSlot]);
+    if (nameEl) nameEl.textContent = pickedBlockId ? blockLabel(pickedBlockId) : blockLabel(ids[selectedSlot]);
   }
 
   function selectHotbarSlot(i) {
     selectedSlot = i;
+    pickedBlockId = null;
     var ids = hotbarIds();
     var bar = document.getElementById('hotbar');
     if (bar) {
@@ -863,6 +939,7 @@
     if (hotbarPoll % 20 !== 0) return;
     var sel = window.Editor && window.Editor.selectedBlock;
     if (!sel) return;
+    if (pickedBlockId && sel !== pickedBlockId) { pickedBlockId = null; renderHotbar(); }
     var ids = hotbarIds();
     var idx = ids.indexOf(sel);
     if (idx >= 0 && idx !== selectedSlot) {
@@ -922,6 +999,8 @@
     }
     if (!gen) return;
 
+    clearAnchor();
+    pickedBlockId = null;
     backupCurrentCanvas();
     Store.setWorldBounds(gen.size.x, gen.size.y, gen.size.z);
     Store.clearAll();
@@ -947,6 +1026,67 @@
   function updateWorldChip() {
     var el = document.getElementById('play-world-chip');
     if (el) el.textContent = (worldName || 'Structure') + ' · ' + Store.cellCount().toLocaleString() + ' blocks';
+  }
+
+  // ───────────────────────── block picker (any block, full catalog) ─────────────────────────
+  function openBlockPicker() {
+    var dlg = document.getElementById('dialog-blockpick');
+    if (!dlg) return;
+    renderBlockPickGrid('');
+    UI.openDialog('dialog-blockpick');
+    var input = document.getElementById('blockpick-search');
+    if (input) {
+      input.value = '';
+      setTimeout(function () { input.focus(); }, 80);
+      if (!input._ptBound) {
+        input._ptBound = true;
+        input.addEventListener('input', function () { renderBlockPickGrid(input.value); });
+      }
+    }
+  }
+  function renderBlockPickGrid(filter) {
+    var grid = document.getElementById('blockpick-grid');
+    if (!grid) return;
+    var byId = (window.__editor && window.__editor.catalogById) || {};
+    var q = String(filter || '').trim().toLowerCase().replace(/[_-]+/g, ' ');
+    var matches = [];
+    for (var id in byId) {
+      if (!Object.prototype.hasOwnProperty.call(byId, id)) continue;
+      var b = byId[id];
+      if (b.render === 'invisible') continue;
+      var nm = String((b.name || '') + ' ' + id).toLowerCase().replace(/[_-]+/g, ' ');
+      if (!q || nm.indexOf(q) !== -1) matches.push(b);
+      if (matches.length >= 96) break;
+    }
+    matches.sort(function (a, b2) { return String(a.name).localeCompare(String(b2.name)); });
+    grid.innerHTML = '';
+    if (!matches.length) {
+      grid.innerHTML = '<div class="bp-name" style="grid-column:1/-1;padding:16px">No blocks match “' + q + '”</div>';
+      return;
+    }
+    matches.forEach(function (b) {
+      var btn = document.createElement('button');
+      btn.className = 'bp-tile';
+      btn.title = b.id;
+      var cv = document.createElement('canvas');
+      cv.width = 36; cv.height = 36;
+      drawBlockIcon(cv, b.id);
+      var nm = document.createElement('span');
+      nm.className = 'bp-name';
+      nm.textContent = b.name || b.id.replace(/^minecraft:/, '');
+      btn.appendChild(cv);
+      btn.appendChild(nm);
+      btn.addEventListener('click', function () {
+        if (window.UI && window.UI.selectBlock) window.UI.selectBlock(b.id, true);
+        pickedBlockId = b.id;
+        UI.closeDialogs();
+        renderHotbar();
+        var nameEl = document.getElementById('play-block-name');
+        if (nameEl) nameEl.textContent = blockLabel(b.id);
+        SoundBank.play('click');
+      });
+      grid.appendChild(btn);
+    });
   }
 
   // ───────────────────────── enter / exit ─────────────────────────
@@ -1006,6 +1146,9 @@
     document.body.classList.remove('play-mode');
     disposeAllChunks();
     teardownSky();
+    clearAnchor();
+    pickedBlockId = null;
+    if (anchorHelper) { anchorHelper.visible = false; if (scene) scene.remove(anchorHelper); anchorHelper = null; }
     if (targetBox) targetBox.visible = false;
     closePauseMenu();
     closeDialogEl('dialog-newworld');
@@ -1021,7 +1164,128 @@
     return cam;
   }
 
-  // ───────────────────────── pause menu & dialogs ─────────────────────────
+  // ───────────────────────── builder tools (one-shot: anchor A → crosshair B) ─────────────────────────
+  function targetPosOrNull() {
+    var hit = raycastFromCamera(REACH);
+    return hit ? hit.pos : null;
+  }
+  function anchorRegion(a, b) {
+    return {
+      min: [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])],
+      max: [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])]
+    };
+  }
+  function clearAnchor() { anchorCell = null; updateAnchorUI(); }
+  function updateAnchorUI() {
+    var chip = document.getElementById('anchor-chip');
+    if (chip) {
+      if (anchorCell) {
+        chip.textContent = 'Anchor ' + anchorCell[0] + ' / ' + anchorCell[1] + ' / ' + anchorCell[2] + ' — pick a tool';
+        chip.classList.add('show');
+      } else {
+        chip.classList.remove('show');
+      }
+    }
+    var btn = document.getElementById('pt-anchor');
+    if (btn) btn.classList.toggle('active', !!anchorCell);
+  }
+  function toggleAnchor() {
+    if (anchorCell) { clearAnchor(); UI.toast('Anchor cleared'); SoundBank.play('click'); return; }
+    var p = targetPosOrNull();
+    if (!p) { UI.toast('Aim at a block to set the anchor'); return; }
+    anchorCell = p.slice();
+    UI.toast('Anchor set — aim at the far corner, then pick a tool');
+    SoundBank.play('click');
+    updateAnchorUI();
+  }
+  function selectedBlockSpec() {
+    var id = (window.Editor && Editor.selectedBlock) || 'minecraft:oak_planks';
+    var states = {};
+    try { states = Object.assign({}, (window.Editor && Editor.selectedStates) || {}); } catch (e) { states = {}; }
+    return { id: id, states: states };
+  }
+  function requireAnchorAndTarget() {
+    if (!anchorCell) { UI.toast('Set an anchor first (Q or the pin button)'); return null; }
+    var b = targetPosOrNull();
+    if (!b) { UI.toast('Aim at the far corner of the region'); return null; }
+    return { a: anchorCell, b: b, region: anchorRegion(anchorCell, b) };
+  }
+  function afterRegionEdit(msg) {
+    rebuildAllChunks();
+    UI.toast(msg);
+    SoundBank.play('place', { material: SoundBank.materialOf(selectedBlockSpec().id) });
+  }
+  function doFillBlock() {
+    var r = requireAnchorAndTarget(); if (!r) return;
+    var s = selectedBlockSpec();
+    Store.fillRegion(r.region.min[0], r.region.min[1], r.region.min[2],
+                     r.region.max[0], r.region.max[1], r.region.max[2], s.id, s.states, 'fill');
+    var v = (r.region.max[0] - r.region.min[0] + 1) + '×' + (r.region.max[1] - r.region.min[1] + 1) + '×' + (r.region.max[2] - r.region.min[2] + 1);
+    afterRegionEdit('Filled ' + v);
+  }
+  function doLineBlock() {
+    var r = requireAnchorAndTarget(); if (!r) return;
+    var s = selectedBlockSpec();
+    Store.lineRegion(r.a[0], r.a[1], r.a[2], r.b[0], r.b[1], r.b[2], s.id, s.states);
+    afterRegionEdit('Line drawn');
+  }
+  function doSphereBlock() {
+    var r = requireAnchorAndTarget(); if (!r) return;
+    var s = selectedBlockSpec();
+    Store.sphereRegion(r.region.min[0], r.region.min[1], r.region.min[2],
+                       r.region.max[0], r.region.max[1], r.region.max[2], s.id, s.states, true);
+    afterRegionEdit('Sphere created');
+  }
+  function doReplaceBlock() {
+    var r = requireAnchorAndTarget(); if (!r) return;
+    var src = Store.getCell(r.a[0], r.a[1], r.a[2]);
+    if (!src || src.id === 'minecraft:air' || LIQUID[src.id]) { UI.toast('Anchor a solid block to replace its type'); return; }
+    var s = selectedBlockSpec();
+    var n = Store.replaceBlocks(src.id, s.id, s.states, r.region);
+    afterRegionEdit('Replaced ' + n + ' × ' + src.id.replace(/^minecraft:/, ''));
+  }
+  function doEyedropper() {
+    var p = targetPosOrNull();
+    if (!p) { UI.toast('Aim at a block to pick it'); return; }
+    var c = Store.getCell(p[0], p[1], p[2]);
+    if (!c) return;
+    if (window.UI && window.UI.selectBlock) window.UI.selectBlock(c.id, true);
+    if (window.Editor && window.Editor.setSelectedBlock) window.Editor.setSelectedBlock(c.id, Object.assign({}, c.states));
+    pickedBlockId = c.id;
+    var nameEl = document.getElementById('play-block-name');
+    if (nameEl) nameEl.textContent = blockLabel(c.id);
+    renderHotbar();
+    UI.toast('Picked ' + blockLabel(c.id));
+    SoundBank.play('click');
+  }
+  // anchor preview box (yellow, drawn through the world)
+  function ensureAnchorHelper() {
+    if (anchorHelper) return anchorHelper;
+    var verts = new Float32Array([
+      0,0,0, 1,0,0,  1,0,0, 1,0,1,  1,0,1, 0,0,1,  0,0,1, 0,0,0,
+      0,1,0, 1,1,0,  1,1,0, 1,1,1,  1,1,1, 0,1,1,  0,1,1, 0,1,0,
+      0,0,0, 0,1,0,  1,0,0, 1,1,0,  1,0,1, 1,1,1,  0,0,1, 0,1,1
+    ]);
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+    anchorHelper = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xffd75e, depthTest: false, transparent: true, opacity: 0.95, fog: false }));
+    anchorHelper.renderOrder = 998;
+    anchorHelper.visible = false;
+    if (scene) scene.add(anchorHelper);
+    return anchorHelper;
+  }
+  function updateAnchorPreview() {
+    if (!scene) return;
+    var helper = ensureAnchorHelper();
+    var b = targetPosOrNull();
+    if (!anchorCell || !b) { helper.visible = false; return; }
+    var r = anchorRegion(anchorCell, b);
+    helper.position.set(r.min[0], r.min[1], r.min[2]);
+    helper.scale.set(r.max[0] - r.min[0] + 1, r.max[1] - r.min[1] + 1, r.max[2] - r.min[2] + 1);
+    helper.visible = true;
+  }
+
+    // ───────────────────────── pause menu & dialogs ─────────────────────────
   function closeDialogEl(id) {
     var el = document.getElementById(id);
     if (el) el.classList.add('hidden');
@@ -1091,6 +1355,29 @@
 
     on('mode-build', function () { exitPlay(); });
     on('mode-play', function () { enterPlay(); });
+
+    // builder tools strip
+    function bindPt(id, fn) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      // keep pointer-lock mouse clicks from being needed to focus/activate the button
+      el.addEventListener('mousedown', function (e) { e.preventDefault(); e.stopPropagation(); });
+      el.addEventListener('click', function (e) {
+        e.preventDefault();
+        if (!active) return;
+        fn();
+        el.blur();
+      });
+    }
+    bindPt('pt-toggle', function () { var t = document.getElementById('play-tools'); if (t) t.classList.toggle('collapsed'); });
+    bindPt('pt-anchor', toggleAnchor);
+    bindPt('pt-fill', doFillBlock);
+    bindPt('pt-line', doLineBlock);
+    bindPt('pt-sphere', doSphereBlock);
+    bindPt('pt-replace', doReplaceBlock);
+    bindPt('pt-dropper', doEyedropper);
+    bindPt('pt-undo', function () { Store.undo(); rebuildAllChunks(); });
+    bindPt('pt-redo', function () { Store.redo(); rebuildAllChunks(); });
 
     // pause menu buttons
     on('btn-resume', function () {
@@ -1166,6 +1453,7 @@
     applySky(dt);
     updateParticles(dt);
     updateTargetBox();
+    updateAnchorPreview();
     pollHotbarSync();
 
     var coords = document.getElementById('play-coords');
