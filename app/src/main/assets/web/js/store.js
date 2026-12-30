@@ -2,7 +2,9 @@
 (function (global) {
   'use strict';
 
-  var MAX_DIM = 64, MAX_HEIGHT = 128;
+  // No structural size caps: the editor handles any positive integer dimensions
+  // (limited only by device memory). .mcstructure stores sizes as int32, so the
+  // only ceiling is the file format itself (checked at import time).
 
   function key(x, y, z) { return x + ',' + y + ',' + z; }
   function parseKey(k) { var p = k.split(','); return [+p[0], +p[1], +p[2]]; }
@@ -349,8 +351,8 @@
     var dims = state.size.x * state.size.y * state.size.z;
     var palette = [{ name: 'minecraft:air', states: {}, version: PALETTE_VERSION }];
     var paletteIndex = new Map();
-    var layer0 = new Array(dims).fill(0);
-    var layer1 = new Array(dims).fill(-1);
+    var layer0 = new Int32Array(dims); // zeros by default
+    var layer1 = new Int32Array(dims).fill(-1);
     var bp = {};
 
     function paletteFor(cell) {
@@ -387,9 +389,12 @@
   function importMcstructure(bytes) {
     var parsed = NBT.readMcstructure(bytes);
     var size = { x: parsed.size[0], y: parsed.size[1], z: parsed.size[2] };
-    if (size.x < 1 || size.y < 1 || size.z < 1 || size.x > MAX_DIM || size.z > MAX_DIM || size.y > MAX_HEIGHT) {
-      throw new Error('Structure is ' + size.x + 'x' + size.y + 'x' + size.z +
-        ' — editor limit is ' + MAX_DIM + 'x' + MAX_HEIGHT + 'x' + MAX_DIM);
+    var maxCell = 67108864; // 256 MB import ceiling ÷ 4 bytes per layer-0 int — also bounds the index loop
+    if (!isFinite(size.x) || !isFinite(size.y) || !isFinite(size.z) ||
+        size.x < 1 || size.y < 1 || size.z < 1 ||
+        size.x > maxCell || size.y > maxCell || size.z > maxCell ||
+        size.x * size.y * size.z > maxCell) {
+      throw new Error('Structure is ' + size.x + 'x' + size.y + 'x' + size.z + ' — larger than the 2²⁶-block (256 MB) safety limit for .mcstructure imports');
     }
     // apply import as one undoable edit (allows undo of a bad import)
     atomicEdit('Import structure', function (api) {
@@ -428,9 +433,10 @@
   }
 
   function resize(nx, ny, nz) {
-    nx = Math.max(1, Math.min(MAX_DIM, nx | 0));
-    ny = Math.max(1, Math.min(MAX_HEIGHT, ny | 0));
-    nz = Math.max(1, Math.min(MAX_DIM, nz | 0));
+    if (!isFinite(nx) || !isFinite(ny) || !isFinite(nz)) return; // ignore non-numeric input
+    nx = Math.max(1, Math.floor(nx));
+    ny = Math.max(1, Math.floor(ny));
+    nz = Math.max(1, Math.floor(nz));
     if (nx === state.size.x && ny === state.size.y && nz === state.size.z) return;
     atomicEdit('Resize structure', function (api) {
       if (nx < state.size.x || ny < state.size.y || nz < state.size.z) {
@@ -452,7 +458,7 @@
     });
   }
 
-  // Play mode: set world bounds without the editor's MAX_DIM clamps (Bedrock allows 64×384×64;
+  // Play mode: set world bounds to the playable world's dimensions (Bedrock allows 64×384×64;
   // we use 64×48×64). Callers generate into the world via bulkLoad().
   function setWorldBounds(nx, ny, nz) {
     state.size = { x: Math.max(1, nx | 0), y: Math.max(1, ny | 0), z: Math.max(1, nz | 0) };
@@ -532,7 +538,6 @@
     exportMcstructure: exportMcstructure, importMcstructure: importMcstructure,
     setPaletteVersion: function (v) { if (v && isFinite(v)) PALETTE_VERSION = v | 0; },
     regionOf: regionOf,
-    shortName: shortName,
-    MAX_DIM: MAX_DIM, MAX_HEIGHT: MAX_HEIGHT
+    shortName: shortName
   };
 })(typeof window !== 'undefined' ? window : globalThis);

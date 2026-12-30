@@ -184,7 +184,7 @@
 
   // Parse mcstructure bytes -> {size, blocks:[{name, states, version}|null...], blockPositionData, secondary:[{...}|null...]}
   function readMcstructure(bytes) {
-    if (bytes.length > 64 * 1024 * 1024) throw new Error('file too large');
+    if (bytes.length > 256 * 1024 * 1024) throw new Error('file too large (256 MB ceiling — a .mcstructure beyond this is beyond what device memory can hold)');
     var reader = new NbtReader(bytes);
     var root = reader.root();
     var sizeArr = root.size && root.size.v && root.size.v.items ? root.size.v.items.slice() : null;

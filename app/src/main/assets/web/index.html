@@ -282,6 +282,16 @@
       <strong>Mountains</strong>
       <span class="nw-sub">Seeded alpine peaks · lakes · snowline · oaks</span>
     </button>
+    <button class="nw-card" data-kind="icecaves">
+      <span class="nw-emoji">🧊</span>
+      <strong>Ice Caves <em>1.26</em></strong>
+      <span class="nw-sub">Seeded frozen cavern · icicles · ice crystals · brittle ice</span>
+    </button>
+    <button class="nw-card" data-kind="dappled">
+      <span class="nw-emoji">🍂</span>
+      <strong>Dappled Forest <em>1.26</em></strong>
+      <span class="nw-sub">Poplar groves · leaf litter · red shrubs · shelf mushrooms · straw hut</span>
+    </button>
     <button class="nw-card" data-kind="structure">
       <span class="nw-emoji">🧱</span>
       <strong>Your structure</strong>
@@ -359,11 +369,11 @@
     <label class="setting-row"><span>Touch HUD size</span><input type="range" id="opt-touch" min="80" max="140" value="110"></label>
   </div>
 
-  <h3 class="dialog-sub">Structure size</h3>
+  <h3 class="dialog-sub">Structure size <span class="hint-inline">no cap — only device memory limits you</span></h3>
   <div class="size-grid">
-    <label>X<input id="size-x" type="number" min="1" max="64" class="text-input"></label>
-    <label>Y<input id="size-y" type="number" min="1" max="128" class="text-input"></label>
-    <label>Z<input id="size-z" type="number" min="1" max="64" class="text-input"></label>
+    <label>X<input id="size-x" type="number" min="1" class="text-input"></label>
+    <label>Y<input id="size-y" type="number" min="1" class="text-input"></label>
+    <label>Z<input id="size-z" type="number" min="1" class="text-input"></label>
     <button class="ghost-btn" id="btn-apply-size">Apply</button>
   </div>
   <p class="hint">Shrinking crops blocks outside the new bounds. Bedrock hard limit: 64×384×64 (this editor caps height at 128).</p>

@@ -10,6 +10,10 @@ Output (into <dir>):
   atlas.png     RGBA texture atlas (frame 0 of animated tiles)
   atlas.json    atlas grid info + per-block face cells + render classes
   catalog.json  every vanilla block: display name, states, shape
+
+Shape classes implemented by the mesher: cube, cross, slab, stairs (incl. 1.26 corner
+state), door, trapdoor, fence, fence_gate, wall, pane, plate, carpet, snowlayer,
+bed, cake, speleothem (pointed_dripstone/icicle), cluster (amethyst/ice crystals).
   manifest.json vanilla version, palette version int, counts, attribution
 """
 import argparse, collections, json, math, os, re, shutil, struct, subprocess, sys, zlib
@@ -231,7 +235,7 @@ def main():
     # Registry id -> texture-carrying legacy resource entry (Bedrock renamed grass -> grass_block; resources kept)
     ALIAS = {'grass_block': 'grass'}
     # No blocks.json entry at all but a terrain key exists (education/technical placeholders we keep)
-    TERRAIN_FALLBACK = {'icicle': 'icicle_side', 'iron_chain': 'chain1'}
+    TERRAIN_FALLBACK = {'icicle': 'icicle_side', 'iron_chain': 'chain1', 'shelf_mushroom': 'shelf_mushroom_small'}
 
     def cfg_for(bid):
         real = ALIAS.get(bid, bid)
@@ -296,7 +300,6 @@ def main():
     EXCLUDE_PREFIXES = ('element_', 'hard_')
     EXCLUDE_EXACT = {'chemical_heat', 'compound_creator', 'lab_table', 'material_reducer',
                      'element_constructor', 'unknown', 'underwater_tnt', 'underwater_torch',
-                     'shelf_mushroom',
                      'colored_torch_blue', 'colored_torch_green', 'colored_torch_purple', 'colored_torch_red'}
     excluded = sorted(b for b in block_ids if b.startswith(EXCLUDE_PREFIXES) or b in EXCLUDE_EXACT)
     block_ids = [b for b in block_ids if b not in EXCLUDE_EXACT and not b.startswith(EXCLUDE_PREFIXES)]
@@ -371,6 +374,9 @@ def main():
                 faces = {k: resolve_key(stem) for k in ('down', 'up', 'north', 'south', 'east', 'west')}
         render = 'cube'
         shape = shape_of(bid)
+        crack_cells = None
+        if bid == 'brittle_ice':
+            crack_cells = [cell_for('textures/blocks/brittle_ice_' + str(i)) for i in range(4)]
         if shape == 'cross':
             render = 'cutout'
         elif bid in ('rail', 'powered_rail', 'golden_rail', 'detector_rail', 'activator_rail'):
@@ -409,6 +415,7 @@ def main():
             'shape': shape,
             'props': props,
             'missing': missing,
+            'crack_cells': crack_cells,
         })
 
     unresolved = [b['id'] for b in catalog if b['missing']]
@@ -439,6 +446,31 @@ def main():
             dst = ((oy + y) * AW + ox) * 4
             atlas[dst:dst + 64] = px[src:src + 64]
 
+    # shelf_mushroom tiles carry a uniform opaque background (169,101,56) instead of alpha —
+    # key it out so the bracket-fungi art works as a cutout sprite (derived data, vanilla-bytes-free).
+    KEY_ALPHA = {'shelf_mushroom_small': (169, 101, 56, 255), 'shelf_mushroom_large': (169, 101, 56, 255)}
+
+    def flatten_alpha(px, bg):
+        br, bgc, bb, _ = bg
+        out = bytearray(len(px))
+        for i in range(0, len(px), 4):
+            a = px[i + 3]
+            if a < 128:
+                out[i] = br; out[i + 1] = bgc; out[i + 2] = bb
+            else:
+                out[i] = px[i]; out[i + 1] = px[i + 1]; out[i + 2] = px[i + 2]
+            out[i + 3] = 255
+        return bytes(out)
+
+    def key_out(px, key):
+        out = bytearray(len(px))
+        kr, kg, kb, ka = key
+        for i in range(0, len(px), 4):
+            if px[i] == kr and px[i + 1] == kg and px[i + 2] == kb and px[i + 3] == ka:
+                continue  # transparent black
+            out[i] = px[i]; out[i + 1] = px[i + 1]; out[i + 2] = px[i + 2]; out[i + 3] = px[i + 3]
+        return bytes(out)
+
     for path, idx in sorted(atlas_tiles.items(), key=lambda kv: kv[1]):
         if path == MISSING:
             paint(idx, 16, 16, missing_img[2])
@@ -454,7 +486,14 @@ def main():
         if h > w:  # animated strip -> frame 0
             px = px[:w * w * 4]
             h = w
-        if stem_of(path) in TINT_STEMS:
+        stem = stem_of(path)
+        if stem in KEY_ALPHA:
+            px = key_out(px, KEY_ALPHA[stem])
+        if stem == 'straw_bed':
+            # 57% of the bed sprite is transparent, but beds are solid boxes —
+            # flatten alpha onto dark planks so every face renders solid (derived data only)
+            px = flatten_alpha(px, (111, 79, 44, 255))
+        if stem in TINT_STEMS:
             px = tint_grayish(px, tint)
         paint(idx, w, h, px)
 
@@ -477,9 +516,12 @@ def main():
             'tile': tile, 'pad': pad, 'cell': cell_px,
             'cols': cols, 'rows': rows, 'width': AW, 'height': AH,
             'animated': animated,
-            'blocks': {b['id']: {'faces': b['faces'], 'ao': b['ao'],
-                                 'render': b['render'], 'shape': b['shape'],
-                                 'missing': b['missing']} for b in catalog},
+            'sources': {path: idx for path, idx in atlas_tiles.items()},  # debug: cell index -> source texture
+            'blocks': {b['id']: dict({'faces': b['faces'], 'ao': b['ao'],
+                                      'render': b['render'], 'shape': b['shape'],
+                                      'missing': b['missing']},
+                                     **({'crack_cells': b['crack_cells']} if b.get('crack_cells') else {}))
+                       for b in catalog},
         }, f, separators=(',', ':'))
 
     with open(os.path.join(out_dir, 'catalog.json'), 'w', encoding='utf-8') as f:
@@ -533,6 +575,18 @@ def shape_of(bid):
         return 'trapdoor'
     if bid == 'fence' or bid.endswith('_fence'):
         return 'fence'
+    if bid in ('bed', 'straw_bed'):
+        return 'bed'
+    if bid == 'cake' or bid.endswith('_candle_cake') or bid == 'candle_cake':
+        return 'cake'
+    if bid in ('pointed_dripstone', 'icicle'):
+        return 'speleothem'
+    if bid in ('ice_crystal', 'amethyst_cluster', 'small_amethyst_bud', 'medium_amethyst_bud', 'large_amethyst_bud'):
+        return 'cluster'
+    if bid == 'shelf_mushroom':
+        return 'shelf'
+    if bid in ('leaf_litter',):
+        return 'carpet'
     if bid.endswith('_pressure_plate'):
         return 'plate'
     if bid == 'carpet' or bid.endswith('_carpet'):
@@ -558,6 +612,7 @@ CROSS_EXACT = {
     'acacia_sapling', 'dark_oak_sapling', 'mangrove_propagule', 'cherry_sapling',
     'pale_oak_sapling', 'bamboo_sapling', 'azalea', 'flowering_azalea',
     'cactus_flower', 'spore_blossom',
+    'red_shrub', 'wildflowers', 'poplar_sapling',
     # crops & stems
     'wheat', 'carrots', 'potatoes', 'beetroots', 'pumpkin_stem', 'melon_stem',
     'attached_pumpkin_stem', 'attached_melon_stem', 'nether_wart', 'torchflower_crop',

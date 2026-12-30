@@ -1049,6 +1049,12 @@
     } else if (kind === 'mountains') {
       gen = WorldGen.generateMountainCells(seed);
       worldName = 'Mountains #' + seed;
+    } else if (kind === 'icecaves') {
+      gen = WorldGen.generateIceCavesCells(seed);
+      worldName = 'Ice Caves #' + seed;
+    } else if (kind === 'dappled') {
+      gen = WorldGen.generateDappledForestCells(seed);
+      worldName = 'Dappled Forest #' + seed;
     }
     if (!gen) return;
 
@@ -1251,7 +1257,6 @@
 
   // builder clipboard (persisted 'ss-play-clipboard')
   var clipboard = null;              // { cells: [{dx,dy,dz,id,states}], rot: 0-3, mirror: bool }
-  var MAX_CLIP = 4096;
 
   function clampN(v, a, b) { return Math.max(a, Math.min(b, v)); }
   function shortId(id) { return String(id).replace(/^minecraft:/, ''); }
@@ -1411,8 +1416,107 @@
     return !!(head && cellIsLiquid(head));
   }
 
+  // ── 1.26 Deep Freeze mechanics state ──
+  var brittleStand = 0;          // seconds standing on brittle ice (stage = per whole second, shatter at 3)
+  var icicleTrack = [];          // [[x, y, z], ...] every icicle currently in the world
+  var icicleScanT = 0;           // timer: rebuild icicleTrack from Store cells
+  var icicleScannedOnce = false; // first survival tick does a full scan (covers new worlds & structure worlds)
+  var icicleGrowT = 0;           // timer: growth pass
+  function scanIcicles() {
+    icicleTrack = [];
+    var cells = Store.cells;
+    var keys = Object.keys(cells);
+    for (var i = 0; i < keys.length; i++) {
+      var c = cells[keys[i]];
+      if (c && c.id === 'minecraft:icicle') {
+        var p = keys[i].split(',');
+        icicleTrack.push([+p[0], +p[1], +p[2]]);
+      }
+    }
+  }
+  var ICICLE_STAGES = ['tip', 'frustum', 'middle', 'base'];
+  function growSomeIcicle() {
+    var hanging = [];
+    for (var i = 0; i < icicleTrack.length; i++) {
+      var cell = Store.getCell(icicleTrack[i][0], icicleTrack[i][1], icicleTrack[i][2]);
+      if (cell && cell.states && cell.states.hanging) hanging.push([icicleTrack[i], cell]);
+    }
+    if (!hanging.length) return;
+    var pick = hanging[(Math.random() * hanging.length) | 0];
+    var t = pick[1], s = t.states || {};
+    var stage = ICICLE_STAGES.indexOf(String(s.dripstone_thickness || 'tip'));
+    if (stage < 0) stage = 0;
+    // grow downward at the tip: push a fresh tip into the air below and demote this cell
+    if (stage === 0) {
+      var bx = pick[0][0], by = pick[0][1] - 1, bz = pick[0][2];
+      if (by >= 0 && !Store.isSolid(bx, by, bz)) {
+        Store.setBlock(bx, by, bz, 'minecraft:icicle', { hanging: true, attached_bit: false, dripstone_thickness: 'tip' });
+        Store.setBlock(pick[0][0], pick[0][1], pick[0][2], 'minecraft:icicle', { hanging: true, attached_bit: !!s.attached_bit, dripstone_thickness: 'frustum' });
+        icicleTrack.push([bx, by, bz]);
+        return;
+      }
+    }
+    if (stage < ICICLE_STAGES.length - 1 && Math.random() < 0.5) {
+      var next = ICICLE_STAGES[stage + 1];
+      Store.setBlock(pick[0][0], pick[0][1], pick[0][2], 'minecraft:icicle',
+        { hanging: true, attached_bit: !!s.attached_bit, dripstone_thickness: next });
+    }
+  }
+  function mechanicsTick(dt) {
+    if (!icicleScannedOnce) { icicleScannedOnce = true; scanIcicles(); }
+    // ── Brittle Ice: cracks underfoot — age 5 → 10 → 15, then shatters ──
+    var fx = Math.floor(player.x), fz = Math.floor(player.z);
+    var belowY = Math.floor(player.y) - 1;
+    var below = Store.getCell(fx, belowY, fz);
+    if (below && below.id === 'minecraft:brittle_ice' && !player.flying) {
+      brittleStand += dt;
+      var stage = Math.min(3, Math.floor(brittleStand));   // 1s per crack stage
+      if (stage >= 3) {
+        spawnBreakParticles(fx, belowY, fz, below.id);
+        SoundBank.play('break', { material: 'glass' });
+        Store.setBlock(fx, belowY, fz, null);
+        brittleStand = 0;
+      } else if (stage >= 1) {
+        var want = stage === 1 ? 5 : (stage === 2 ? 10 : 15);
+        var cur = +(below.states && below.states.age) || 0;
+        if (cur !== want) {
+          Store.setBlock(fx, belowY, fz, below.id, Object.assign({}, below.states, { age: want }));
+          SoundBank.play('place', { material: 'glass' }); // dry crack sound reuse
+        }
+      }
+    } else {
+      brittleStand = 0;
+    }
+    // ── Icicles: support gone → drop & damage anyone standing in the column ──
+    for (var i = icicleTrack.length - 1; i >= 0; i--) {
+      var t = icicleTrack[i];
+      var cell = Store.getCell(t[0], t[1], t[2]);
+      if (!cell || cell.id !== 'minecraft:icicle') { icicleTrack.splice(i, 1); continue; }
+      var st = cell.states || {};
+      if (!st.hanging) continue;
+      if (!Store.isSolid(t[0], t[1] + 1, t[2])) {
+        // the icicle lost its support — it falls straight down
+        var under = Store.getCell(t[0], t[1], t[2]);
+        Store.setBlock(t[0], t[1], t[2], null);
+        spawnBreakParticles(t[0], t[1], t[2], 'minecraft:icicle');
+        SoundBank.play('break', { material: 'glass' });
+        if (Math.floor(player.x) === t[0] && Math.floor(player.z) === t[2] && player.y <= t[1] + 1) {
+          damagePlayer(4, 'a falling icicle');
+        }
+        icicleTrack.splice(i, 1);
+      }
+    }
+    // ── Icicle growth — Deep Freeze worlds very slowly grow longer ──
+    icicleGrowT += dt;
+    if (icicleGrowT >= 4) { icicleGrowT = 0; growSomeIcicle(); }
+    // ── keep the tracked list fresh (creative edits, explosions, pistons...) ──
+    icicleScanT += dt;
+    if (icicleScanT >= 8) { icicleScanT = 0; scanIcicles(); }
+  }
+
   function survivalTick(dt) {
     if (difficulty !== 'survival' || !active) return;
+    mechanicsTick(dt);
     // slow natural hunger trickle — 1 point per 75s of being here
     hungerTrickle += dt;
     if (hungerTrickle >= 75) { hungerTrickle = 0; if (hunger > 0) { hunger -= 1; saveVitalsAndRender(); } }
@@ -1532,7 +1636,6 @@
           var c = Store.getCell(x, y, z);
           if (!c) continue;
           cells.push({ dx: x - min[0], dy: y - min[1], dz: z - min[2], id: c.id, states: Object.assign({}, c.states), water: !!c.water });
-          if (cells.length > MAX_CLIP) { UI.toast('Region too big to copy (max ' + MAX_CLIP + ' blocks)'); return; }
         }
     if (!cells.length) { UI.toast('Nothing to copy in that region'); return; }
     clipboard = { cells: cells, rot: clipboard ? clipboard.rot : 0, mirror: clipboard ? clipboard.mirror : false };

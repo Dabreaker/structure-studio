@@ -84,11 +84,12 @@
   }
 
   // small oak plank hut with an open doorway arch; opening faces back toward (faceToX, faceToZ)
-  function buildHut(cells, cx, cz, floorY, faceToX, faceToZ) {
+  function buildHut(cells, cx, cz, floorY, faceToX, faceToZ, wallMat, furnish) {
     var R = 2;
     var dx = faceToX - cx, dz = faceToZ - cz;
     var fx = 0, fz = 0;
     if (Math.abs(dx) >= Math.abs(dz)) { fx = dx >= 0 ? 1 : -1; } else { fz = dz >= 0 ? 1 : -1; }
+    wallMat = wallMat || 'minecraft:oak_planks';
     var doorX = cx + (fx ? fx * R : 0), doorZ = cz + (fz ? fz * R : 0);
     for (var x = cx - R; x <= cx + R; x++) {
       for (var z = cz - R; z <= cz + R; z++) {
@@ -97,10 +98,16 @@
         var isDoor = (x === doorX && z === doorZ);
         for (var y = floorY; y < floorY + 3; y++) {
           if (isDoor && y < floorY + 2) continue;   // open doorway arch — walk right in
-          cells.push({ x: x, y: y, z: z, id: 'minecraft:oak_planks', states: {} });
+          cells.push({ x: x, y: y, z: z, id: wallMat, states: {} });
         }
         cells.push({ x: x, y: floorY + 3, z: z, id: 'minecraft:oak_slab', states: { vertical_half: 'top' } });
       }
+    }
+    if (furnish === 'straw') {
+      // a straw bed tucked in the far corner from the door — the 1.26.50 touch
+      var bx = cx - (fx ? fx : 0), bz = cz - (fz ? fz : 0);
+      cells.push({ x: bx, y: floorY, z: bz, id: 'minecraft:straw_bed', states: { cardinal_direction: fx ? (fx > 0 ? 'east' : 'west') : (fz > 0 ? 'south' : 'north'), head_piece_bit: false, occupied_bit: false } });
+      cells.push({ x: bx + (fx ? fx : 1), y: floorY, z: bz + (fz ? fz : 0), id: 'minecraft:straw_bed', states: { cardinal_direction: fx ? (fx > 0 ? 'east' : 'west') : (fz > 0 ? 'south' : 'north'), head_piece_bit: true, occupied_bit: false } });
     }
   }
 
@@ -249,6 +256,192 @@
     return { x: cx + 0.5, y: heights[cz * W + cx] + 1, z: cz + 0.5 };
   }
 
+  // ── 1.26.50 Wilderness Bound — Dappled Forest: poplar wood, autumn canopy, leaf litter ──
+  function plantPoplar(cells, tx, tz, baseY, rng, W2, D2, litterSpots) {
+    var trunk = 4 + ((rng() * 3) | 0);
+    for (var ty = baseY + 1; ty <= baseY + trunk; ty++) {
+      cells.push({ x: tx, y: ty, z: tz, id: 'minecraft:poplar_log', states: { pillar_axis: 'y' } });
+    }
+    var top = baseY + trunk;
+    var palette = ['minecraft:yellow_poplar_leaves', 'minecraft:orange_poplar_leaves', 'minecraft:orange_poplar_leaves', 'minecraft:yellow_poplar_leaves', 'minecraft:red_poplar_leaves'];
+    for (var dy = -2; dy <= 0; dy++) {
+      var r = dy === 0 ? 1 : 2;
+      for (var lx = -r; lx <= r; lx++) {
+        for (var lz = -r; lz <= r; lz++) {
+          if (Math.abs(lx) === r && Math.abs(lz) === r) continue;
+          if (lx === 0 && lz === 0 && dy >= -1) continue;
+          var lx2 = tx + lx, lz2 = tz + lz;
+          if (lx2 < 0 || lz2 < 0 || lx2 >= W2 || lz2 >= D2) continue;
+          cells.push({ x: lx2, y: top + dy, z: lz2, id: palette[(rng() * palette.length) | 0], states: { persistent_bit: true } });
+        }
+      }
+    }
+    // shelf mushrooms bracketed onto the trunk — Dappled Forest's signature fungus
+    var tiers = 1 + ((rng() * 2) | 0);
+    var dirs = [[1, 0, 'east'], [-1, 0, 'west'], [0, 1, 'south'], [0, -1, 'north']];
+    for (var i = 0; i < tiers; i++) {
+      var pick = dirs[(rng() * 4) | 0];
+      var mx = tx + pick[0], mz = tz + pick[1];
+      if (mx < 0 || mz < 0 || mx >= W2 || mz >= D2) continue;
+      cells.push({ x: mx, y: baseY + 1 + ((rng() * trunk) | 0), z: mz, id: 'minecraft:shelf_mushroom',
+                   states: { cardinal_direction: pick[2], growth: 2 + ((rng() * 6) | 0) } });
+    }
+    // a ring of leaf litter under the canopy
+    if (litterSpots) {
+      for (var li = 0; li < 6; li++) {
+        var ang = rng() * Math.PI * 2, rad = 1.2 + rng() * 1.6;
+        var lx3 = Math.round(tx + Math.cos(ang) * rad), lz3 = Math.round(tz + Math.sin(ang) * rad);
+        if (lx3 < 0 || lz3 < 0 || lx3 >= W2 || lz3 >= D2) continue;
+        litterSpots.push([lx3, lz3]);
+      }
+    }
+  }
+
+  function generateDappledForestCells(seed) {
+    seed = (seed >>> 0) || 1;
+    var rng = mulberry32(seed ^ 0xD4CC1ED);
+    var cells = [];
+    for (var z = 0; z < D; z++) {
+      for (var x = 0; x < W; x++) {
+        cells.push({ x: x, y: 0, z: z, id: 'minecraft:bedrock', states: {} });
+        for (var y = 1; y <= 4; y++) cells.push({ x: x, y: y, z: z, id: 'minecraft:dirt', states: {} });
+        cells.push({ x: x, y: 5, z: z, id: 'minecraft:grass', states: {} });
+      }
+    }
+    var trunks = [];
+    var litter = [];
+    for (var tries = 0; tries < 210; tries++) {
+      var tx = 2 + ((rng() * (W - 4)) | 0);
+      var tz = 2 + ((rng() * (D - 4)) | 0);
+      if (Math.abs(tx - W / 2) < 6 && Math.abs(tz - D / 2) < 6) continue; // spawn clear
+      var clear = true;
+      for (var j = 0; j < trunks.length; j++) {
+        var ddx = trunks[j][0] - tx, ddz = trunks[j][1] - tz;
+        if (ddx * ddx + ddz * ddz < 22) { clear = false; break; }
+      }
+      if (!clear) continue;
+      trunks.push([tx, tz]);
+      plantPoplar(cells, tx, tz, 5, rng, W, D, litter);
+    }
+    // carpets of red autumn litter on the grass
+    var litterSeen = {};
+    for (var li = 0; li < litter.length; li++) {
+      var lx = litter[li][0], lz = litter[li][1], lk = lx + ',' + lz;
+      if (litterSeen[lk]) continue;
+      litterSeen[lk] = 1;
+      cells.push({ x: lx, y: 6, z: lz, id: 'minecraft:leaf_litter',
+                   states: { cardinal_direction: ['south', 'west', 'north', 'east'][(rng() * 4) | 0], growth: (rng() * 8) | 0 } });
+    }
+    for (var s = 0; s < 110; s++) {  // red shrubs
+      var sx = 1 + ((rng() * (W - 2)) | 0), sz = 1 + ((rng() * (D - 2)) | 0);
+      if (Math.abs(sx - W / 2) < 3 && Math.abs(sz - D / 2) < 3) continue;
+      cells.push({ x: sx, y: 6, z: sz, id: 'minecraft:red_shrub', states: {} });
+    }
+    for (var f = 0; f < 80; f++) {   // wildflower meadows
+      var fx = 1 + ((rng() * (W - 2)) | 0), fz = 1 + ((rng() * (D - 2)) | 0);
+      cells.push({ x: fx, y: 6, z: fz, id: 'minecraft:wildflowers',
+                   states: { cardinal_direction: ['south', 'west', 'north', 'east'][(rng() * 4) | 0], growth: (rng() * 8) | 0 } });
+    }
+    for (var g = 0; g < 40; g++) {   // young poplars scattered between the veterans
+      var gx = 1 + ((rng() * (W - 2)) | 0), gz = 1 + ((rng() * (D - 2)) | 0);
+      cells.push({ x: gx, y: 6, z: gz, id: 'minecraft:poplar_sapling', states: { age_bit: rng() < 0.35 } });
+    }
+    scatterPumpkins(cells, (function () { var hgt = new Int16Array(W * D); for (var i = 0; i < W * D; i++) hgt[i] = 5; return hgt; })(), rng, W, D, -1, 0.010);
+    buildHut(cells, W / 2 - 5, D / 2, 6, W / 2, D / 2, 'minecraft:poplar_planks', 'straw');
+    return { cells: cells, size: { x: W, y: H, z: D }, waterY: -1, spawn: { x: W / 2, y: 6, z: D / 2 } };
+  }
+
+  // ── 1.26.70 Deep Freeze — Ice Caves: enclosed frozen cavern, frosted floor, igloo ceiling ──
+  function generateIceCavesCells(seed) {
+    seed = (seed >>> 0) || 1;
+    var rng = mulberry32(seed ^ 0x1CECA7E);
+    var cells = [];
+    var floorH = new Int16Array(W * D);
+    var roofY = new Int16Array(W * D);
+    var cx = W / 2 | 0, cz = D / 2 | 0;
+    for (var z = 0; z < D; z++) {
+      for (var x = 0; x < W; x++) {
+        var n = fbm2(x * 0.075, z * 0.075, seed, 3);
+        var h = 4 + Math.floor(n * 4);
+        floorH[z * W + x] = h;
+        var rn = fbm2(x * 0.06 + 211.4, z * 0.06 + 87.1, seed ^ 0xB17, 3);
+        roofY[z * W + x] = 27 + Math.floor(rn * 6);   // roof underside varies 27..32
+      }
+    }
+    for (var z2 = 0; z2 < D; z2++) {
+      for (var x2 = 0; x2 < W; x2++) {
+        var hh = floorH[z2 * W + x2], ry = roofY[z2 * W + x2];
+        for (var y = 0; y <= hh; y++) {
+          var id;
+          if (y === 0) id = 'minecraft:bedrock';
+          else if (y === hh) id = (hh <= 4 || rng() < 0.16) ? 'minecraft:blue_ice' : 'minecraft:snow';
+          else if (y === hh - 1) id = 'minecraft:packed_ice';
+          else id = 'minecraft:stone';
+          cells.push({ x: x2, y: y, z: z2, id: id, states: {} });
+        }
+        // 4 solid layers are indistinguishable from a mile of rock from inside the cave —
+        // filling to H would 2x the cell count for invisible geometry
+        for (var ry2 = ry; ry2 < ry + 4; ry2++) {
+          var id2;
+          if (ry2 === ry) id2 = (rng() < 0.22) ? 'minecraft:packed_ice' : ((rng() < 0.12) ? 'minecraft:calcite' : 'minecraft:stone');
+          else id2 = 'minecraft:stone';
+          cells.push({ x: x2, y: ry2, z: z2, id: id2, states: {} });
+        }
+      }
+    }
+    // calcite & packed-ice brick formations rising from the floor
+    for (var f = 0; f < 26; f++) {
+      var fx2 = 2 + ((rng() * (W - 4)) | 0), fz2 = 2 + ((rng() * (D - 4)) | 0);
+      var fh = floorH[fz2 * W + fx2];
+      if (Math.abs(fx2 - cx) < 5 && Math.abs(fz2 - cz) < 5) continue;
+      var kind = rng();
+      if (kind < 0.4) {
+        var pil = 1 + ((rng() * 3) | 0);   // calcite pillar
+        for (var p = 1; p <= pil; p++) cells.push({ x: fx2, y: fh + p, z: fz2, id: 'minecraft:calcite_pillar', states: { pillar_axis: 'y' } });
+      } else if (kind < 0.7) {
+        cells.push({ x: fx2, y: fh + 1, z: fz2, id: 'minecraft:chiseled_packed_ice', states: {} });
+      } else {
+        cells.push({ x: fx2, y: fh + 1, z: fz2, id: 'minecraft:snow_bricks', states: {} });
+      }
+    }
+    // brittle ice patches on the frozen floor — handle with care
+    for (var b = 0; b < 46; b++) {
+      var bx = 1 + ((rng() * (W - 2)) | 0), bz = 1 + ((rng() * (D - 2)) | 0);
+      if (Math.abs(bx - cx) < 4 && Math.abs(bz - cz) < 4) continue;
+      var bh = floorH[bz * W + bx];
+      cells.push({ x: bx, y: bh + 1, z: bz, id: 'minecraft:brittle_ice', states: { age: 0 } });
+    }
+    // hanging igloos from the cave roof + stalagmites from the floor
+    var hangThick = ['tip', 'tip', 'frustum', 'middle', 'middle', 'base'];
+    for (var i2 = 0; i2 < 110; i2++) {
+      var ix = 1 + ((rng() * (W - 2)) | 0), iz = 1 + ((rng() * (D - 2)) | 0);
+      if (Math.abs(ix - cx) < 4 && Math.abs(iz - cz) < 4) continue;
+      var ry3 = roofY[iz * W + ix];
+      cells.push({ x: ix, y: ry3 - 1, z: iz, id: 'minecraft:icicle',
+                   states: { hanging: true, attached_bit: true, dripstone_thickness: hangThick[(rng() * hangThick.length) | 0] } });
+    }
+    for (var i3 = 0; i3 < 80; i3++) {
+      var jx = 1 + ((rng() * (W - 2)) | 0), jz = 1 + ((rng() * (D - 2)) | 0);
+      if (Math.abs(jx - cx) < 4 && Math.abs(jz - cz) < 4) continue;
+      var jh = floorH[jz * W + jx];
+      cells.push({ x: jx, y: jh + 1, z: jz, id: 'minecraft:pointed_dripstone',
+                   states: { hanging: false, dripstone_thickness: ['tip', 'frustum', 'middle', 'base'][(rng() * 4) | 0] } });
+    }
+    // ice crystals — the Deep Freeze light sources (floors & roof undersides)
+    for (var i4 = 0; i4 < 46; i4++) {
+      var kx = 1 + ((rng() * (W - 2)) | 0), kz = 1 + ((rng() * (D - 2)) | 0);
+      if (Math.abs(kx - cx) < 3 && Math.abs(kz - cz) < 3) continue;
+      var kh = floorH[kz * W + kx];
+      cells.push({ x: kx, y: kh + 1, z: kz, id: 'minecraft:ice_crystal', states: { block_face: 'up' } });
+    }
+    for (var i5 = 0; i5 < 26; i5++) {
+      var lx2 = 1 + ((rng() * (W - 2)) | 0), lz2 = 1 + ((rng() * (D - 2)) | 0);
+      var ry4 = roofY[lz2 * W + lx2];
+      cells.push({ x: lx2, y: ry4 - 1, z: lz2, id: 'minecraft:ice_crystal', states: { block_face: 'down' } });
+    }
+    return { cells: cells, size: { x: W, y: H, z: D }, waterY: -1, spawn: { x: cx + 0.5, y: floorH[cz * W + cx] + 1, z: cz + 0.5 } };
+  }
+
   function generateTerrainCells(seed) {
     seed = (seed >>> 0) || 1;
     var rng = mulberry32(seed ^ 0x9E3779B9);
@@ -336,6 +529,8 @@
     generateFlatCells: generateFlatCells,
     generateGardenCells: generateGardenCells,
     generateDesertCells: generateDesertCells,
-    generateMountainCells: generateMountainCells
+    generateMountainCells: generateMountainCells,
+    generateDappledForestCells: generateDappledForestCells,
+    generateIceCavesCells: generateIceCavesCells
   };
 })(typeof window !== 'undefined' ? window : globalThis);
